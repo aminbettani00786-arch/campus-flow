@@ -1,6 +1,11 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
 export default function AccessDeniedPage({ requiredRoles = [], currentRole = '' }) {
+  useEffect(() => {
+    document.title = 'Access Denied | CampusFlow';
+  }, []);
+
   const homePath =
     currentRole === 'admin'
       ? '/admin/dashboard'

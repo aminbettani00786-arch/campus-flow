@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import ConfirmDialog from '../../components/ConfirmDialog.jsx';
+import EmptyState from '../../components/EmptyState.jsx';
+import ErrorAlert from '../../components/ErrorAlert.jsx';
 import { TableSkeleton } from '../../components/Skeleton.jsx';
 
 export default function CoursesPage() {
@@ -11,6 +14,7 @@ export default function CoursesPage() {
   const [slot, setSlot] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busyCourseId, setBusyCourseId] = useState(null);
+  const [dropTarget, setDropTarget] = useState(null);
   const [error, setError] = useState('');
 
   const loadCourses = useCallback(async () => {
@@ -55,7 +59,10 @@ export default function CoursesPage() {
     }
   }
 
-  async function handleDrop(regId, courseId) {
+  async function confirmDrop() {
+    if (!dropTarget) return;
+    const { regId, courseId } = dropTarget;
+    setDropTarget(null);
     setBusyCourseId(courseId);
     setError('');
     try {
@@ -77,8 +84,8 @@ export default function CoursesPage() {
   const regByCourse = new Map(myRegs.map((r) => [r.course, r]));
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-white">Courses &amp; Registration</h1>
           {slot && (
@@ -87,75 +94,100 @@ export default function CoursesPage() {
             </p>
           )}
         </div>
-        <span className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-sm font-medium text-cyan-300">
+        <span className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-medium text-cyan-300">
           Registered Credits: {totalCredits} / 18
         </span>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
-          {error}
+      <ErrorAlert message={error} onRetry={loadCourses} />
+
+      {courses.length === 0 ? (
+        <EmptyState
+          title="No courses available for your semester"
+          description="Courses offered for your current semester will appear here once opened by the registrar."
+        />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[600px] text-left text-sm">
+            <caption className="sr-only">Available courses for your current semester</caption>
+            <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
+              <tr>
+                <th scope="col" className="py-3 pr-4">Code</th>
+                <th scope="col" className="py-3 pr-4">Title</th>
+                <th scope="col" className="py-3 pr-4">Credits</th>
+                <th scope="col" className="py-3 pr-4">Seats</th>
+                <th scope="col" className="py-3 pr-4">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80">
+              {courses.map((course) => {
+                const reg = regByCourse.get(course.id);
+                const lowSeats = course.totalSeats <= 5;
+                const isBusy = busyCourseId === course.id;
+                return (
+                  <tr key={course.id}>
+                    <td className="py-3 pr-4 font-mono whitespace-nowrap text-cyan-300">{course.code}</td>
+                    <td className="py-3 pr-4 font-medium text-white">{course.title}</td>
+                    <td className="py-3 pr-4 text-slate-300">{course.creditHours}</td>
+                    <td className="py-3 pr-4 whitespace-nowrap">
+                      <span className={lowSeats ? 'font-medium text-amber-300' : 'text-slate-200'}>
+                        {course.enrolledCount}/{course.totalSeats} ({course.remainingSeats} left)
+                      </span>
+                    </td>
+                    <td className="py-3 pr-4 whitespace-nowrap">
+                      {reg && reg.status !== 'dropped' ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            setDropTarget({
+                              regId: reg.id,
+                              courseId: course.id,
+                              code: course.code,
+                              title: course.title,
+                              status: reg.status,
+                            })
+                          }
+                          className="min-h-10 rounded-lg bg-rose-500/20 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isBusy ? 'Dropping...' : `Drop (${reg.status})`}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleRegister(course.id)}
+                          className="min-h-10 rounded-lg bg-cyan-500/20 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isBusy
+                            ? 'Registering...'
+                            : course.remainingSeats > 0
+                              ? 'Register'
+                              : 'Join Waitlist'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Available courses for your current semester</caption>
-          <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-            <tr>
-              <th scope="col" className="py-3 pr-4">Code</th>
-              <th scope="col" className="py-3 pr-4">Title</th>
-              <th scope="col" className="py-3 pr-4">Credits</th>
-              <th scope="col" className="py-3 pr-4">Seats</th>
-              <th scope="col" className="py-3 pr-4">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/80">
-            {courses.map((course) => {
-              const reg = regByCourse.get(course.id);
-              const lowSeats = course.totalSeats <= 5;
-              const isBusy = busyCourseId === course.id;
-              return (
-                <tr key={course.id}>
-                  <td className="py-3 pr-4 font-mono text-cyan-300">{course.code}</td>
-                  <td className="py-3 pr-4 font-medium text-white">{course.title}</td>
-                  <td className="py-3 pr-4 text-slate-300">{course.creditHours}</td>
-                  <td className="py-3 pr-4">
-                    <span className={lowSeats ? 'font-medium text-amber-300' : 'text-slate-200'}>
-                      {course.enrolledCount}/{course.totalSeats} ({course.remainingSeats} left)
-                    </span>
-                  </td>
-                  <td className="py-3 pr-4">
-                    {reg && reg.status !== 'dropped' ? (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleDrop(reg.id, course.id)}
-                        className="rounded bg-rose-500/20 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
-                      >
-                        {isBusy ? 'Working...' : `Drop (${reg.status})`}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleRegister(course.id)}
-                        className="rounded bg-cyan-500/20 px-2.5 py-1 text-xs font-medium text-cyan-300 hover:bg-cyan-500/30 disabled:opacity-50"
-                      >
-                        {isBusy
-                          ? 'Working...'
-                          : course.remainingSeats > 0
-                            ? 'Register'
-                            : 'Join Waitlist'}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <ConfirmDialog
+        open={Boolean(dropTarget)}
+        title="Drop Course?"
+        message={
+          dropTarget
+            ? `Are you sure you want to drop ${dropTarget.code} (${dropTarget.title})? If waitlisted students are queued, your seat will automatically be given to the next student.`
+            : ''
+        }
+        confirmLabel="Drop Course"
+        destructive
+        onConfirm={confirmDrop}
+        onCancel={() => setDropTarget(null)}
+      />
     </section>
   );
 }

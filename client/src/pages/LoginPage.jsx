@@ -49,7 +49,7 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-5">
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 md:col-span-3">
+      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6 md:col-span-3">
         <h1 className="text-2xl font-semibold text-white">Sign in to CampusFlow</h1>
         <p className="mt-1 text-sm text-slate-400">
           Use your university roll number or email address.
@@ -66,7 +66,7 @@ export default function LoginPage() {
               autoComplete="username"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+              className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
               required
             />
           </div>
@@ -81,7 +81,7 @@ export default function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+              className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
               required
             />
           </div>
@@ -95,7 +95,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50"
+            className="min-h-11 w-full rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? 'Signing in...' : 'Sign In'}
           </button>
@@ -103,21 +103,21 @@ export default function LoginPage() {
 
         <p className="mt-4 text-xs text-slate-400">
           Need to verify a fee challan publicly?{' '}
-          <Link to="/verify-challan" className="text-cyan-300 underline hover:text-cyan-200">
+          <Link to="/verify-challan" className="inline-flex min-h-8 items-center text-cyan-300 underline hover:text-cyan-200">
             Open Verify Challan
           </Link>
         </p>
       </section>
 
-      <aside className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 md:col-span-2">
+      <aside className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6 md:col-span-2">
         <h2 className="text-base font-semibold text-white">Demo Accounts</h2>
-        <p className="mt-1 text-xs text-slate-400">Click an account to fill credentials.</p>
+        <p className="mt-1 text-xs text-slate-400">Tap an account to fill credentials.</p>
 
         <div className="mt-4 space-y-3 text-xs">
           <button
             type="button"
             onClick={() => fillDemo('FA24-BCS-001', 'Student@123')}
-            className="w-full rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-left transition hover:border-cyan-500/50"
+            className="min-h-11 w-full rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 text-left transition hover:border-cyan-500/50"
           >
             <div className="font-semibold text-cyan-300">Student Account</div>
             <div className="mt-1 font-mono text-slate-200">FA24-BCS-001 / Student@123</div>
@@ -127,7 +127,7 @@ export default function LoginPage() {
           <button
             type="button"
             onClick={() => fillDemo('ADMIN-001', 'Admin@123')}
-            className="w-full rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-left transition hover:border-cyan-500/50"
+            className="min-h-11 w-full rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 text-left transition hover:border-cyan-500/50"
           >
             <div className="font-semibold text-amber-300">Admin Account</div>
             <div className="mt-1 font-mono text-slate-200">ADMIN-001 / Admin@123</div>

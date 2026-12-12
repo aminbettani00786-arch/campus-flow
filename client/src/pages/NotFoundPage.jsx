@@ -1,8 +1,13 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export default function NotFoundPage() {
   const { user } = useAuth();
+
+  useEffect(() => {
+    document.title = 'Page Not Found | CampusFlow';
+  }, []);
   const homePath =
     user?.role === 'admin'
       ? '/admin/dashboard'

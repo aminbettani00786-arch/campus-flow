@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/api.js';
+import { useToast } from '../context/ToastContext.jsx';
+import ErrorAlert from '../components/ErrorAlert.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 
 function describeVerifyResult(data) {
@@ -45,14 +47,14 @@ function describeVerifyResult(data) {
 }
 
 export default function VerifyChallanPage() {
+  const { toast } = useToast();
   const [challanNumber, setChallanNumber] = useState('');
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
 
-  async function handleVerify(e) {
-    e.preventDefault();
+  async function runVerify() {
     const trimmedNo = challanNumber.trim();
     if (!trimmedNo) return;
 
@@ -64,16 +66,24 @@ export default function VerifyChallanPage() {
         `/api/fees/verify/${encodeURIComponent(trimmedNo)}?code=${encodeURIComponent(code.trim())}`,
         { skipAuth: true }
       );
-      setResult(describeVerifyResult(data));
+      const described = describeVerifyResult(data);
+      setResult(described);
+      toast.info(`Verification result: ${described.badge}`);
     } catch (err) {
       setError(err.message);
+      toast.error(err.message);
     } finally {
       setLoading(false);
     }
   }
 
+  function handleVerify(e) {
+    e.preventDefault();
+    runVerify();
+  }
+
   return (
-    <section className="mx-auto max-w-lg rounded-xl border border-slate-800 bg-slate-900/70 p-6">
+    <section className="mx-auto max-w-lg rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
       <h1 className="text-2xl font-semibold text-white">Verify Fee Challan</h1>
       <p className="mt-1 text-sm text-slate-400">
         Public verification portal. Enter a challan number and verification code to check status.
@@ -90,7 +100,7 @@ export default function VerifyChallanPage() {
             value={challanNumber}
             onChange={(e) => setChallanNumber(e.target.value)}
             placeholder="e.g. CH-2027S-00040"
-            className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+            className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
             required
           />
         </div>
@@ -105,28 +115,26 @@ export default function VerifyChallanPage() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="e.g. T3VPD4EV"
-            className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+            className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
           />
         </div>
 
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50"
+          className="min-h-11 w-full rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? 'Verifying...' : 'Verify Challan'}
         </button>
       </form>
 
-      {error && (
-        <div role="alert" className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
-          {error}
-        </div>
-      )}
+      <div className="mt-4">
+        <ErrorAlert message={error} onRetry={challanNumber.trim() ? runVerify : undefined} />
+      </div>
 
       {result && (
         <div className="mt-5 rounded-lg border border-slate-800 bg-slate-950/70 p-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-white">{result.title}</h2>
             <StatusBadge variant={result.variant} label={result.badge} />
           </div>

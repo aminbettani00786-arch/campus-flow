@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import EmptyState from '../../components/EmptyState.jsx';
+import ErrorAlert from '../../components/ErrorAlert.jsx';
 import { TableSkeleton } from '../../components/Skeleton.jsx';
 import StatusBadge from '../../components/StatusBadge.jsx';
 
@@ -11,9 +13,11 @@ export default function AdminStudentsPage() {
   const [students, setStudents] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const loadStudents = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const qs = new URLSearchParams({ page: String(page), limit: '15' });
       if (query.trim()) qs.set('q', query.trim());
@@ -21,6 +25,7 @@ export default function AdminStudentsPage() {
       setStudents(data.students || []);
       setPagination(data.pagination || { page: 1, totalPages: 1, total: 0 });
     } catch (err) {
+      setError(err.message);
       toast.error(err.message);
     } finally {
       setLoading(false);
@@ -32,7 +37,7 @@ export default function AdminStudentsPage() {
   }, [loadStudents]);
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-6">
+    <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-white">Students ({pagination.total})</h1>
         <input
@@ -44,16 +49,23 @@ export default function AdminStudentsPage() {
             setPage(1);
             setQuery(e.target.value);
           }}
-          className="w-full max-w-xs rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
+          className="min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white sm:max-w-xs"
         />
       </div>
 
+      <ErrorAlert message={error} onRetry={loadStudents} />
+
       {loading ? (
         <TableSkeleton rows={6} />
+      ) : students.length === 0 ? (
+        <EmptyState
+          title="No matching students"
+          description={query ? `No student matched "${query}".` : 'No students available.'}
+        />
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full min-w-[560px] text-left text-sm">
               <caption className="sr-only">Student directory</caption>
               <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
                 <tr>
@@ -67,11 +79,11 @@ export default function AdminStudentsPage() {
               <tbody className="divide-y divide-slate-800/80">
                 {students.map((s) => (
                   <tr key={s.id}>
-                    <td className="py-2.5 pr-4 font-mono text-cyan-300">{s.rollNumber}</td>
+                    <td className="py-2.5 pr-4 font-mono whitespace-nowrap text-cyan-300">{s.rollNumber}</td>
                     <td className="py-2.5 pr-4 text-white">{s.name}</td>
                     <td className="py-2.5 pr-4 text-slate-300">{s.program || s.department}</td>
                     <td className="py-2.5 pr-4 text-slate-300">{s.semester}</td>
-                    <td className="py-2.5 pr-4">
+                    <td className="py-2.5 pr-4 whitespace-nowrap">
                       <StatusBadge
                         variant={s.feeDefaulter ? 'danger' : 'success'}
                         label={s.feeDefaulter ? 'Defaulter' : 'Clear'}
@@ -83,7 +95,7 @@ export default function AdminStudentsPage() {
             </table>
           </div>
 
-          <div className="flex items-center justify-between pt-2 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-400">
             <span>
               Page {pagination.page} of {pagination.totalPages}
             </span>
@@ -92,7 +104,7 @@ export default function AdminStudentsPage() {
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => p - 1)}
-                className="rounded border border-slate-700 px-3 py-1 text-slate-200 disabled:opacity-40"
+                className="min-h-10 rounded-lg border border-slate-700 px-3.5 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
               >
                 Previous
               </button>
@@ -100,7 +112,7 @@ export default function AdminStudentsPage() {
                 type="button"
                 disabled={page >= pagination.totalPages}
                 onClick={() => setPage((p) => p + 1)}
-                className="rounded border border-slate-700 px-3 py-1 text-slate-200 disabled:opacity-40"
+                className="min-h-10 rounded-lg border border-slate-700 px-3.5 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
               >
                 Next
               </button>

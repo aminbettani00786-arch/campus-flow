@@ -1,1 +1,18 @@
 @import "tailwindcss";
+
+:where(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+}
+
+dialog:modal {
+  width: calc(100% - 2rem);
+  max-width: 28rem;
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgb(2 6 23 / 0.75);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
