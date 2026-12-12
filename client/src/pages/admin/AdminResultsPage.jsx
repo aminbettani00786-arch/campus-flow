@@ -1,7 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Award, BarChart3, CheckCircle2, Download, TrendingDown, TrendingUp } from 'lucide-react';
 import { api } from '../../api/api.js';
 import { downloadAuthenticatedCsv } from '../../api/downloadCsv.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import PageHeader from '../../components/PageHeader.jsx';
+import { Card, CardDescription, CardHeader, CardTitle } from '../../components/Card.jsx';
+import StatCard from '../../components/StatCard.jsx';
+import Button from '../../components/Button.jsx';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '../../components/Table.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorAlert from '../../components/ErrorAlert.jsx';
@@ -70,122 +83,166 @@ export default function AdminResultsPage() {
   if (loading) return <TableSkeleton rows={6} />;
 
   return (
-    <section className="space-y-6">
-      <ErrorAlert message={error} onRetry={loadData} />
-
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold text-white">Publish Results</h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Publish graded exam attempts, inspect per-course statistics, and export CSV reports.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={exporting}
+    <div className="space-y-6">
+      <PageHeader
+        title="Publish Results"
+        description="Publish graded exam attempts to student transcripts, inspect course performance cards, and export CSV reports."
+        actions={
+          <Button
+            variant="secondary"
+            icon={Download}
+            loading={exporting}
             onClick={handleExportCsv}
-            className="min-h-10 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {exporting ? 'Exporting...' : 'Export Results CSV'}
-          </button>
+          </Button>
+        }
+      />
+
+      <ErrorAlert message={error} onRetry={loadData} />
+
+      <Card padding="p-0 overflow-hidden">
+        <div className="border-b border-[#E2E8F0] p-5 sm:p-6">
+          <CardHeader>
+            <CardTitle>Examinations Ready for Publication</CardTitle>
+            <CardDescription>Publish or re-publish graded attempts per exam.</CardDescription>
+          </CardHeader>
         </div>
 
         {exams.length === 0 ? (
-          <div className="mt-4">
-            <EmptyState title="No exams available" description="Create an exam entry first before publishing results." />
-          </div>
-        ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[660px] text-left text-sm">
-              <caption className="sr-only">Exams available for result publication</caption>
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                <tr>
-                  <th scope="col" className="py-2 pr-4">Course</th>
-                  <th scope="col" className="py-2 pr-4">Exam Title</th>
-                  <th scope="col" className="py-2 pr-4">Type</th>
-                  <th scope="col" className="py-2 pr-4">Questions</th>
-                  <th scope="col" className="py-2 pr-4">Status</th>
-                  <th scope="col" className="py-2 pr-4">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {exams.map((ex) => (
-                  <tr key={ex.id}>
-                    <td className="py-2.5 pr-4 font-mono whitespace-nowrap text-cyan-300">{ex.courseCode}</td>
-                    <td className="py-2.5 pr-4 text-white">{ex.title}</td>
-                    <td className="py-2.5 pr-4 uppercase text-xs text-slate-300">{ex.type}</td>
-                    <td className="py-2.5 pr-4 text-slate-300">{ex.questionCount}</td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap">
-                      <StatusBadge
-                        variant={ex.isResultPublished ? 'success' : 'warning'}
-                        label={ex.isResultPublished ? 'Published' : 'Unpublished'}
-                      />
-                    </td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap">
-                      <button
-                        type="button"
-                        disabled={publishingId === ex.id}
-                        onClick={() => setPublishTarget(ex)}
-                        className="min-h-9 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {publishingId === ex.id
-                          ? 'Publishing...'
-                          : ex.isResultPublished
-                            ? 'Re-Publish'
-                            : 'Publish Results'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <h2 className="text-lg font-medium text-white">Per-Course Published Analytics</h2>
-        {analytics.length === 0 ? (
-          <div className="mt-4">
+          <div className="p-5 sm:p-6">
             <EmptyState
-              title="No exam results published yet"
-              description="Publish an exam above to see per-course average, highest, and lowest marks."
+              icon={Award}
+              title="No exams available"
+              description="Create an exam entry first before publishing results."
             />
           </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[600px] text-left text-sm">
-              <caption className="sr-only">Per-course published exam statistics</caption>
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                <tr>
-                  <th scope="col" className="py-2 pr-4">Course</th>
-                  <th scope="col" className="py-2 pr-4">Title</th>
-                  <th scope="col" className="py-2 pr-4">Results</th>
-                  <th scope="col" className="py-2 pr-4">Average</th>
-                  <th scope="col" className="py-2 pr-4">Highest</th>
-                  <th scope="col" className="py-2 pr-4">Lowest</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {analytics.map((a) => (
-                  <tr key={a.courseId}>
-                    <td className="py-2.5 pr-4 font-mono whitespace-nowrap text-cyan-300">{a.courseCode}</td>
-                    <td className="py-2.5 pr-4 text-white">{a.courseTitle}</td>
-                    <td className="py-2.5 pr-4 text-slate-300">{a.resultCount}</td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap text-cyan-200">
-                      {a.averageMarks} ({a.averagePercentage}%)
-                    </td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap text-emerald-300">
-                      {a.highestMarks} ({a.highestPercentage}%)
-                    </td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap text-amber-300">
-                      {a.lowestMarks} ({a.lowestPercentage}%)
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <Table className="rounded-none border-0 shadow-none">
+            <TableHead>
+              <tr>
+                <TableHeaderCell>Course</TableHeaderCell>
+                <TableHeaderCell>Exam Title</TableHeaderCell>
+                <TableHeaderCell>Type</TableHeaderCell>
+                <TableHeaderCell>Questions</TableHeaderCell>
+                <TableHeaderCell>Status</TableHeaderCell>
+                <TableHeaderCell>Action</TableHeaderCell>
+              </tr>
+            </TableHead>
+            <TableBody>
+              {exams.map((ex) => (
+                <TableRow key={ex.id}>
+                  <TableCell className="font-mono font-semibold whitespace-nowrap text-[#12355B]">
+                    {ex.courseCode}
+                  </TableCell>
+                  <TableCell className="font-medium">{ex.title}</TableCell>
+                  <TableCell className="text-xs font-semibold uppercase text-[#475569]">
+                    {ex.type}
+                  </TableCell>
+                  <TableCell className="text-[#475569]">{ex.questionCount}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <StatusBadge
+                      status={ex.isResultPublished ? 'published' : 'draft'}
+                      label={ex.isResultPublished ? 'Published' : 'Unpublished'}
+                    />
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Button
+                      variant={ex.isResultPublished ? 'secondary' : 'primary'}
+                      size="sm"
+                      icon={CheckCircle2}
+                      loading={publishingId === ex.id}
+                      onClick={() => setPublishTarget(ex)}
+                    >
+                      {publishingId === ex.id
+                        ? 'Publishing...'
+                        : ex.isResultPublished
+                          ? 'Re-Publish'
+                          : 'Publish'}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Card>
+
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-heading text-lg font-bold text-[#0F172A]">
+              Per-Course Analytics Summary
+            </h2>
+            <p className="text-sm text-[#475569]">
+              Average, highest, and lowest marks across published courses.
+            </p>
+          </div>
+          {analytics.length > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={Download}
+              loading={exporting}
+              onClick={handleExportCsv}
+            >
+              Export CSV
+            </Button>
+          )}
+        </div>
+
+        {analytics.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={BarChart3}
+              title="No exam results published yet"
+              description="Publish an exam above to see per-course average, highest, and lowest marks."
+            />
+          </Card>
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-2">
+            {analytics.map((a) => (
+              <Card key={a.courseId}>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
+                  <div>
+                    <span className="font-mono text-xs font-bold text-[#12355B]">
+                      {a.courseCode}
+                    </span>
+                    <h3 className="font-heading text-base font-bold text-[#0F172A]">
+                      {a.courseTitle}
+                    </h3>
+                  </div>
+                  <StatusBadge status="navy" label={`${a.resultCount} graded`} />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <StatCard
+                    icon={BarChart3}
+                    tone="info"
+                    label="Average"
+                    value={a.averageMarks}
+                    hint={`${a.averagePercentage}% mean`}
+                    className="p-4"
+                  />
+                  <StatCard
+                    icon={TrendingUp}
+                    tone="success"
+                    label="Highest"
+                    value={a.highestMarks}
+                    hint={`${a.highestPercentage}% peak`}
+                    className="p-4"
+                  />
+                  <StatCard
+                    icon={TrendingDown}
+                    tone="warning"
+                    label="Lowest"
+                    value={a.lowestMarks}
+                    hint={`${a.lowestPercentage}% min`}
+                    className="p-4"
+                  />
+                </div>
+              </Card>
+            ))}
           </div>
         )}
       </div>
@@ -203,6 +260,6 @@ export default function AdminResultsPage() {
         onConfirm={confirmPublish}
         onCancel={() => setPublishTarget(null)}
       />
-    </section>
+    </div>
   );
 }

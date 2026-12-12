@@ -1,15 +1,38 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Award, BookMarked, ChevronDown, GraduationCap } from 'lucide-react';
 import { api } from '../../api/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import PageHeader from '../../components/PageHeader.jsx';
+import { Card, CardDescription, CardHeader, CardTitle } from '../../components/Card.jsx';
+import StatCard from '../../components/StatCard.jsx';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '../../components/Table.jsx';
+import StatusBadge from '../../components/StatusBadge.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorAlert from '../../components/ErrorAlert.jsx';
 import { TableSkeleton } from '../../components/Skeleton.jsx';
+
+function gradeChipStatus(grade) {
+  const g = String(grade || '').toUpperCase();
+  if (g === 'A' || g === 'A-' || g === 'B+') return 'paid';
+  if (g === 'B' || g === 'B-' || g === 'C+') return 'info';
+  if (g === 'C' || g === 'D') return 'unpaid';
+  if (g === 'F') return 'rejected';
+  return 'navy';
+}
 
 export default function ResultsPage() {
   const { toast } = useToast();
   const [cgpaData, setCgpaData] = useState(null);
   const [results, setResults] = useState([]);
   const [scale, setScale] = useState([]);
+  const [scaleOpen, setScaleOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -40,89 +63,178 @@ export default function ResultsPage() {
     return <TableSkeleton rows={6} />;
   }
 
+  const semStatsBySem = new Map((cgpaData?.semesters || []).map((s) => [s.semester, s]));
+  const resultsBySemester = new Map();
+  for (const r of results) {
+    if (!resultsBySemester.has(r.semester)) {
+      resultsBySemester.set(r.semester, []);
+    }
+    resultsBySemester.get(r.semester).push(r);
+  }
+  const semesterNumbers = Array.from(resultsBySemester.keys()).sort((a, b) => a - b);
+
   return (
-    <section className="space-y-6">
+    <div className="space-y-6">
+      <PageHeader
+        title="Academic Transcript & CGPA"
+        description="Cumulative grade point average, semester-by-semester grade reports, and official university grading policy."
+      />
+
       <ErrorAlert message={error} onRetry={loadResults} />
 
       {cgpaData && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-4">
-            <h1 className="text-2xl font-semibold text-white">Academic Transcript &amp; CGPA</h1>
-            <div className="text-lg font-bold text-cyan-300">
-              CGPA: {cgpaData.cgpa} ({cgpaData.totalCredits} credits)
-            </div>
-          </div>
-          {cgpaData.semesters.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-3">
-              {cgpaData.semesters.map((s) => (
-                <div key={s.semester} className="rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-2 text-xs">
-                  <div className="text-slate-400">Semester {s.semester}</div>
-                  <div className="text-sm font-semibold text-white">
-                    GPA {s.gpa} ({s.creditHours} cr)
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+        <Card className="border-t-4 border-t-[#12355B]">
+          <CardHeader className="mb-4">
+            <CardTitle>CGPA Summary</CardTitle>
+            <CardDescription>
+              Weighted across all published historical and current-term examination results.
+            </CardDescription>
+          </CardHeader>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <h2 className="text-lg font-medium text-white">Published Course Results ({results.length})</h2>
-        {results.length === 0 ? (
-          <div className="mt-4">
-            <EmptyState
-              title="No published results yet"
-              description="Once exam marks are published by administration, your grades and CGPA will appear here."
+          <div className="grid gap-4 sm:grid-cols-3">
+            <StatCard
+              icon={Award}
+              tone="navy"
+              label="Cumulative CGPA"
+              value={cgpaData.cgpa}
+              hint="Out of 4.00 scale"
+            />
+            <StatCard
+              icon={BookMarked}
+              tone="info"
+              label="Graded Credits"
+              value={cgpaData.totalCredits}
+              hint="Credit hours evaluated"
+            />
+            <StatCard
+              icon={GraduationCap}
+              tone="success"
+              label="Semesters Completed"
+              value={semesterNumbers.length}
+              hint={`${results.length} published course result(s)`}
             />
           </div>
-        ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[540px] text-left text-sm">
-              <caption className="sr-only">Published historical and current semester results</caption>
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                <tr>
-                  <th scope="col" className="py-2 pr-4">Sem</th>
-                  <th scope="col" className="py-2 pr-4">Course</th>
-                  <th scope="col" className="py-2 pr-4">Title</th>
-                  <th scope="col" className="py-2 pr-4">Marks</th>
-                  <th scope="col" className="py-2 pr-4">Grade</th>
-                  <th scope="col" className="py-2 pr-4">GP</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {results.map((r) => (
-                  <tr key={r.id}>
-                    <td className="py-2.5 pr-4 text-slate-300">{r.semester}</td>
-                    <td className="py-2.5 pr-4 font-mono whitespace-nowrap text-cyan-300">{r.courseCode}</td>
-                    <td className="py-2.5 pr-4 text-slate-200">{r.courseTitle}</td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap text-slate-200">
-                      {r.marks}/{r.totalMarks} ({r.percentage}%)
-                    </td>
-                    <td className="py-2.5 pr-4 font-semibold text-white">{r.grade}</td>
-                    <td className="py-2.5 pr-4 text-slate-300">{r.gradePoints}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+        </Card>
+      )}
 
-      {scale.length > 0 && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-          <h2 className="text-lg font-medium text-white">Official 9-Grade Scale</h2>
-          <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-9">
-            {scale.map((band) => (
-              <div key={band.grade} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-center text-xs">
-                <div className="text-base font-bold text-cyan-300">{band.grade}</div>
-                <div className="text-slate-300">{band.minMarks}%+</div>
-                <div className="text-slate-400">{band.gradePoints.toFixed(2)} GP</div>
-              </div>
-            ))}
-          </div>
+      {results.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={Award}
+            title="No published results yet"
+            description="Once exam marks are published by administration, your semester grades and CGPA will appear here."
+          />
+        </Card>
+      ) : (
+        <div className="space-y-6">
+          {semesterNumbers.map((sem) => {
+            const semRows = resultsBySemester.get(sem) || [];
+            const semMeta = semStatsBySem.get(sem);
+            return (
+              <Card key={sem} padding="p-0 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-4 sm:px-6">
+                  <div>
+                    <h2 className="font-heading text-lg font-bold text-[#0F172A]">
+                      Semester {sem}
+                    </h2>
+                    <p className="text-xs text-[#475569]">
+                      {semRows.length} course(s)
+                      {semMeta ? ` · ${semMeta.creditHours} credit hours` : ''}
+                    </p>
+                  </div>
+                  {semMeta && (
+                    <StatusBadge
+                      status="navy"
+                      label={`Semester GPA: ${semMeta.gpa}`}
+                    />
+                  )}
+                </div>
+
+                <Table className="rounded-none border-0 shadow-none">
+                  <TableHead>
+                    <tr>
+                      <TableHeaderCell>Course</TableHeaderCell>
+                      <TableHeaderCell>Title</TableHeaderCell>
+                      <TableHeaderCell>Marks</TableHeaderCell>
+                      <TableHeaderCell>Grade</TableHeaderCell>
+                      <TableHeaderCell>Grade Points</TableHeaderCell>
+                    </tr>
+                  </TableHead>
+                  <TableBody>
+                    {semRows.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell className="font-mono font-semibold whitespace-nowrap text-[#12355B]">
+                          {r.courseCode}
+                        </TableCell>
+                        <TableCell className="font-medium">{r.courseTitle}</TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          {r.marks}/{r.totalMarks}{' '}
+                          <span className="text-xs text-[#475569]">({r.percentage}%)</span>
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge
+                            status={gradeChipStatus(r.grade)}
+                            dot={false}
+                            label={r.grade}
+                          />
+                        </TableCell>
+                        <TableCell className="font-semibold text-[#475569]">
+                          {r.gradePoints}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            );
+          })}
         </div>
       )}
-    </section>
+
+      {scale.length > 0 && (
+        <Card padding="p-0 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setScaleOpen((o) => !o)}
+            aria-expanded={scaleOpen}
+            className="flex min-h-12 w-full items-center justify-between px-5 py-4 text-left sm:px-6"
+          >
+            <div>
+              <h2 className="font-heading text-base font-bold text-[#0F172A]">
+                Official 9-Grade Scale
+              </h2>
+              <p className="text-xs text-[#475569]">
+                Click to {scaleOpen ? 'hide' : 'view'} minimum percentage thresholds and grade points.
+              </p>
+            </div>
+            <ChevronDown
+              className={`h-5 w-5 shrink-0 text-[#475569] transition-transform ${
+                scaleOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+
+          {scaleOpen && (
+            <div className="border-t border-[#E2E8F0] p-5 sm:p-6">
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-9">
+                {scale.map((band) => (
+                  <div
+                    key={band.grade}
+                    className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-center text-xs"
+                  >
+                    <div className="font-heading text-base font-bold text-[#12355B]">
+                      {band.grade}
+                    </div>
+                    <div className="mt-0.5 font-medium text-[#0F172A]">{band.minMarks}%+</div>
+                    <div className="text-[#475569]">{band.gradePoints.toFixed(2)} GP</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+    </div>
   );
 }

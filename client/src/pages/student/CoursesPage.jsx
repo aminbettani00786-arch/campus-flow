@@ -1,10 +1,37 @@
 import { useCallback, useEffect, useState } from 'react';
+import { BookOpen } from 'lucide-react';
 import { api } from '../../api/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import PageHeader from '../../components/PageHeader.jsx';
+import Card from '../../components/Card.jsx';
+import Button from '../../components/Button.jsx';
+import Alert from '../../components/Alert.jsx';
+import ProgressBar from '../../components/ProgressBar.jsx';
+import StatusBadge from '../../components/StatusBadge.jsx';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '../../components/Table.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorAlert from '../../components/ErrorAlert.jsx';
 import { TableSkeleton } from '../../components/Skeleton.jsx';
+import { formatDateTime, formatTime } from '../../utils/formatDate.js';
+
+function getSeatAppearance(remainingSeats, totalSeats) {
+  if (remainingSeats <= 0) {
+    return { tone: 'danger', textClass: 'text-[#B91C1C]' };
+  }
+  const ratio = totalSeats > 0 ? remainingSeats / totalSeats : 0;
+  if (remainingSeats <= 2 || ratio <= 0.35) {
+    return { tone: 'warning', textClass: 'text-[#B45309]' };
+  }
+  return { tone: 'success', textClass: 'text-[#15803D]' };
+}
 
 export default function CoursesPage() {
   const { toast } = useToast();
@@ -15,10 +42,12 @@ export default function CoursesPage() {
   const [loading, setLoading] = useState(true);
   const [busyCourseId, setBusyCourseId] = useState(null);
   const [dropTarget, setDropTarget] = useState(null);
-  const [error, setError] = useState('');
+  const [waitlistPrompt, setWaitlistPrompt] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const loadCourses = useCallback(async () => {
-    setError('');
+    setLoadError('');
     try {
       const [coursesData, regsData] = await Promise.all([
         api.get('/api/courses?limit=50'),
@@ -29,7 +58,7 @@ export default function CoursesPage() {
       setTotalCredits(regsData.totalCreditHours || 0);
       setSlot(regsData.slot || null);
     } catch (err) {
-      setError(err.message);
+      setLoadError(err.message);
       toast.error(err.message);
     } finally {
       setLoading(false);
@@ -42,21 +71,28 @@ export default function CoursesPage() {
 
   async function handleRegister(courseId, joinWaitlist = false) {
     setBusyCourseId(courseId);
-    setError('');
+    setActionError('');
     try {
       const data = await api.post('/api/registrations', { courseId, joinWaitlist });
       toast.success(data.message);
       await loadCourses();
     } catch (err) {
-      if (err.data?.waitlistOffered && window.confirm(`${err.message}\n\nJoin waitlist now?`)) {
-        setBusyCourseId(null);
-        return handleRegister(courseId, true);
+      if (err.data?.waitlistOffered) {
+        setWaitlistPrompt({ courseId, message: err.message });
+      } else {
+        setActionError(err.message);
+        toast.error(err.message);
       }
-      setError(err.message);
-      toast.error(err.message);
     } finally {
       setBusyCourseId(null);
     }
+  }
+
+  async function confirmWaitlist() {
+    if (!waitlistPrompt) return;
+    const { courseId } = waitlistPrompt;
+    setWaitlistPrompt(null);
+    await handleRegister(courseId, true);
   }
 
   async function confirmDrop() {
@@ -64,13 +100,13 @@ export default function CoursesPage() {
     const { regId, courseId } = dropTarget;
     setDropTarget(null);
     setBusyCourseId(courseId);
-    setError('');
+    setActionError('');
     try {
       const data = await api.delete(`/api/registrations/${regId}`);
       toast.success(data.message);
       await loadCourses();
     } catch (err) {
-      setError(err.message);
+      setActionError(err.message);
       toast.error(err.message);
     } finally {
       setBusyCourseId(null);
@@ -82,97 +118,144 @@ export default function CoursesPage() {
   }
 
   const regByCourse = new Map(myRegs.map((r) => [r.course, r]));
+  const registeredCount = myRegs.filter((r) => r.status === 'registered').length;
+  const waitlistedCount = myRegs.filter((r) => r.status === 'waitlisted').length;
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-white">Courses &amp; Registration</h1>
-          {slot && (
-            <p className="mt-1 text-xs text-slate-400">
-              Your registration slot: {new Date(slot.slotStart).toLocaleString()}
-            </p>
-          )}
+    <div className="space-y-6">
+      <PageHeader
+        title="Courses & Registration"
+        description={
+          slot
+            ? `Assigned registration slot: ${formatDateTime(slot.slotStart)} – ${formatTime(slot.slotEnd)}`
+            : 'Browse courses offered for your semester and manage registration or waitlist requests.'
+        }
+      />
+
+      <div className="sticky top-16 z-20 rounded-xl border border-[#E2E8F0] bg-white px-5 py-3.5 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-[#475569]">
+            <span>
+              <strong className="text-sm font-bold text-[#0F172A]">{registeredCount}</strong> registered
+            </span>
+            {waitlistedCount > 0 && (
+              <span>
+                · <strong className="text-sm font-bold text-[#B45309]">{waitlistedCount}</strong> waitlisted
+              </span>
+            )}
+            <span>
+              · <strong className="text-sm font-bold text-[#12355B]">{totalCredits}</strong> / 18 credit hours
+            </span>
+          </div>
+
+          <div className="w-full sm:w-64">
+            <ProgressBar
+              value={totalCredits}
+              max={18}
+              label="Credit Load"
+              hint={`${totalCredits} / 18 cr`}
+              tone={totalCredits >= 18 ? 'warning' : 'navy'}
+            />
+          </div>
         </div>
-        <span className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-medium text-cyan-300">
-          Registered Credits: {totalCredits} / 18
-        </span>
       </div>
 
-      <ErrorAlert message={error} onRetry={loadCourses} />
+      <ErrorAlert message={loadError} onRetry={loadCourses} />
+      {actionError ? <Alert variant="error" title="Registration Action Failed" message={actionError} /> : null}
 
       {courses.length === 0 ? (
-        <EmptyState
-          title="No courses available for your semester"
-          description="Courses offered for your current semester will appear here once opened by the registrar."
-        />
+        <Card>
+          <EmptyState
+            icon={BookOpen}
+            title="No courses available for your semester"
+            description="Courses offered for your current semester will appear here once opened by the registrar."
+          />
+        </Card>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[600px] text-left text-sm">
-            <caption className="sr-only">Available courses for your current semester</caption>
-            <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-              <tr>
-                <th scope="col" className="py-3 pr-4">Code</th>
-                <th scope="col" className="py-3 pr-4">Title</th>
-                <th scope="col" className="py-3 pr-4">Credits</th>
-                <th scope="col" className="py-3 pr-4">Seats</th>
-                <th scope="col" className="py-3 pr-4">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {courses.map((course) => {
-                const reg = regByCourse.get(course.id);
-                const lowSeats = course.totalSeats <= 5;
-                const isBusy = busyCourseId === course.id;
-                return (
-                  <tr key={course.id}>
-                    <td className="py-3 pr-4 font-mono whitespace-nowrap text-cyan-300">{course.code}</td>
-                    <td className="py-3 pr-4 font-medium text-white">{course.title}</td>
-                    <td className="py-3 pr-4 text-slate-300">{course.creditHours}</td>
-                    <td className="py-3 pr-4 whitespace-nowrap">
-                      <span className={lowSeats ? 'font-medium text-amber-300' : 'text-slate-200'}>
-                        {course.enrolledCount}/{course.totalSeats} ({course.remainingSeats} left)
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4 whitespace-nowrap">
-                      {reg && reg.status !== 'dropped' ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            setDropTarget({
-                              regId: reg.id,
-                              courseId: course.id,
-                              code: course.code,
-                              title: course.title,
-                              status: reg.status,
-                            })
-                          }
-                          className="min-h-10 rounded-lg bg-rose-500/20 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/30 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {isBusy ? 'Dropping...' : `Drop (${reg.status})`}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleRegister(course.id)}
-                          className="min-h-10 rounded-lg bg-cyan-500/20 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-500/30 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {isBusy
-                            ? 'Registering...'
-                            : course.remainingSeats > 0
-                              ? 'Register'
-                              : 'Join Waitlist'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <Table>
+          <TableHead>
+            <tr>
+              <TableHeaderCell>Code</TableHeaderCell>
+              <TableHeaderCell>Course Title</TableHeaderCell>
+              <TableHeaderCell>Credits</TableHeaderCell>
+              <TableHeaderCell>Seat Capacity</TableHeaderCell>
+              <TableHeaderCell>Status</TableHeaderCell>
+              <TableHeaderCell>Action</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <TableBody>
+            {courses.map((course) => {
+              const reg = regByCourse.get(course.id);
+              const isBusy = busyCourseId === course.id;
+              const seatMeta = getSeatAppearance(course.remainingSeats, course.totalSeats);
+              return (
+                <TableRow key={course.id}>
+                  <TableCell className="font-mono font-semibold whitespace-nowrap text-[#12355B]">
+                    {course.code}
+                  </TableCell>
+                  <TableCell className="font-medium">{course.title}</TableCell>
+                  <TableCell className="whitespace-nowrap text-[#475569]">
+                    {course.creditHours} cr
+                  </TableCell>
+                  <TableCell className="min-w-44">
+                    <div className="space-y-1">
+                      <div className={`text-xs font-semibold ${seatMeta.textClass}`}>
+                        {course.remainingSeats} of {course.totalSeats} seats left
+                      </div>
+                      <ProgressBar
+                        value={course.enrolledCount}
+                        max={course.totalSeats}
+                        tone={seatMeta.tone}
+                      />
+                    </div>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {reg && reg.status !== 'dropped' ? (
+                      <StatusBadge status={reg.status} label={reg.status} />
+                    ) : (
+                      <StatusBadge status="neutral" dot={false} label="Not Enrolled" />
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {reg && reg.status !== 'dropped' ? (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        loading={isBusy}
+                        disabled={busyCourseId !== null}
+                        onClick={() =>
+                          setDropTarget({
+                            regId: reg.id,
+                            courseId: course.id,
+                            code: course.code,
+                            title: course.title,
+                            status: reg.status,
+                          })
+                        }
+                      >
+                        {isBusy ? 'Dropping...' : 'Drop'}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant={course.remainingSeats > 0 ? 'primary' : 'secondary'}
+                        size="sm"
+                        loading={isBusy}
+                        disabled={busyCourseId !== null}
+                        onClick={() => handleRegister(course.id)}
+                      >
+                        {isBusy
+                          ? 'Submitting...'
+                          : course.remainingSeats > 0
+                            ? 'Register'
+                            : 'Join Waitlist'}
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
       )}
 
       <ConfirmDialog
@@ -188,6 +271,16 @@ export default function CoursesPage() {
         onConfirm={confirmDrop}
         onCancel={() => setDropTarget(null)}
       />
-    </section>
+
+      <ConfirmDialog
+        open={Boolean(waitlistPrompt)}
+        title="Course Full — Join Waitlist?"
+        message={waitlistPrompt ? `${waitlistPrompt.message} Would you like to join the waitlist?` : ''}
+        confirmLabel="Join Waitlist"
+        destructive={false}
+        onConfirm={confirmWaitlist}
+        onCancel={() => setWaitlistPrompt(null)}
+      />
+    </div>
   );
 }

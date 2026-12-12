@@ -3,6 +3,7 @@ import ProtectedRoute from '../components/ProtectedRoute.jsx';
 import DashboardPage from '../pages/student/DashboardPage.jsx';
 import CoursesPage from '../pages/student/CoursesPage.jsx';
 import ExamsPage from '../pages/student/ExamsPage.jsx';
+import TakeExamPage from '../pages/student/TakeExamPage.jsx';
 import ResultsPage from '../pages/student/ResultsPage.jsx';
 import FeesPage from '../pages/student/FeesPage.jsx';
 
@@ -29,6 +30,14 @@ export const studentRoutes = (
       element={
         <ProtectedRoute allowedRoles={['student']}>
           <ExamsPage />
+        </ProtectedRoute>
+      }
+    />
+    <Route
+      path="/student/exams/:examId"
+      element={
+        <ProtectedRoute allowedRoles={['student']}>
+          <TakeExamPage />
         </ProtectedRoute>
       }
     />

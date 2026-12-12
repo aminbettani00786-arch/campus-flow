@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Download, FileSpreadsheet, Users } from 'lucide-react';
 import { api } from '../../api/api.js';
 import { downloadAuthenticatedCsv } from '../../api/downloadCsv.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import PageHeader from '../../components/PageHeader.jsx';
+import { Card, CardDescription, CardHeader, CardTitle } from '../../components/Card.jsx';
+import Button from '../../components/Button.jsx';
+import { Input, Select } from '../../components/FormFields.jsx';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TablePagination,
+  TableRow,
+} from '../../components/Table.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorAlert from '../../components/ErrorAlert.jsx';
@@ -23,8 +37,9 @@ export default function AdminReportsPage() {
   const [loading, setLoading] = useState(true);
   const [togglingSem, setTogglingSem] = useState(null);
   const [exporting, setExporting] = useState(false);
-  const [confirmCloseWindow, setConfirmCloseWindow] = useState(null);
+  const [confirmWindowToggle, setConfirmWindowToggle] = useState(null);
   const [error, setError] = useState('');
+  const [studentsError, setStudentsError] = useState('');
 
   const loadReports = useCallback(async () => {
     setError('');
@@ -48,6 +63,7 @@ export default function AdminReportsPage() {
   }, [selectedCourseId]);
 
   const loadStudents = useCallback(async () => {
+    setStudentsError('');
     try {
       const qs = new URLSearchParams({ page: String(studentPage), limit: '10' });
       if (query.trim()) qs.set('q', query.trim());
@@ -55,6 +71,7 @@ export default function AdminReportsPage() {
       setStudents(data.students || []);
       setStudentPagination(data.pagination || { page: 1, totalPages: 1, total: 0 });
     } catch (err) {
+      setStudentsError(err.message);
       toast.error(err.message);
     }
   }, [studentPage, query]);
@@ -80,14 +97,6 @@ export default function AdminReportsPage() {
     }
   }
 
-  function handleWindowButton(w) {
-    if (w.isOpen) {
-      setConfirmCloseWindow(w);
-    } else {
-      applyWindowToggle(w.semester, true);
-    }
-  }
-
   async function handleExportRegistrations() {
     setExporting(true);
     try {
@@ -106,53 +115,89 @@ export default function AdminReportsPage() {
   if (loading) return <TableSkeleton rows={6} />;
 
   return (
-    <section className="space-y-6">
+    <div className="space-y-6">
+      <PageHeader
+        title="Registration Window & Reports"
+        description="Control semester registration windows, track per-course enrollments, export CSVs, and search students."
+        actions={
+          <Button
+            variant="secondary"
+            icon={Download}
+            loading={exporting}
+            onClick={handleExportRegistrations}
+          >
+            {exporting ? 'Exporting...' : 'Export Registrations CSV'}
+          </Button>
+        }
+      />
+
       <ErrorAlert message={error} onRetry={loadReports} />
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <h1 className="text-2xl font-semibold text-white">Registration Window &amp; Reports</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Open or close semester registration windows, inspect course enrollments, export CSVs, and search students.
-        </p>
+      <Card>
+        <CardHeader className="mb-4">
+          <CardTitle>Semester Registration Windows</CardTitle>
+          <CardDescription>Toggle course registration availability per semester.</CardDescription>
+        </CardHeader>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {windows.map((w) => (
-            <div
-              key={w.id}
-              className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-sm"
-            >
-              <div>
-                <div className="mb-1 font-medium text-white">Semester {w.semester}</div>
-                <StatusBadge ok={Boolean(w.isOpen)} label={w.isOpen ? 'Open' : 'Closed'} />
-              </div>
-              <button
-                type="button"
-                disabled={togglingSem === w.semester}
-                onClick={() => handleWindowButton(w)}
-                className={`min-h-10 rounded-lg px-3.5 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
-                  w.isOpen
-                    ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
-                    : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
-                }`}
+        {windows.length === 0 ? (
+          <EmptyState
+            icon={FileSpreadsheet}
+            title="No registration windows configured"
+            description="No semester registration schedules exist in the database."
+          />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {windows.map((w) => (
+              <div
+                key={w.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-sm"
               >
-                {togglingSem === w.semester ? 'Updating...' : w.isOpen ? 'Close' : 'Open'}
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
+                <div>
+                  <div className="mb-1.5 font-semibold text-[#0F172A]">Semester {w.semester}</div>
+                  <StatusBadge
+                    status={w.isOpen ? 'open' : 'closed'}
+                    label={w.isOpen ? 'Open' : 'Closed'}
+                  />
+                </div>
+                <Button
+                  variant={w.isOpen ? 'danger' : 'primary'}
+                  size="sm"
+                  loading={togglingSem === w.semester}
+                  onClick={() =>
+                    setConfirmWindowToggle({
+                      semester: w.semester,
+                      nextIsOpen: !w.isOpen,
+                    })
+                  }
+                >
+                  {togglingSem === w.semester ? 'Updating...' : w.isOpen ? 'Close' : 'Open'}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-medium text-white">Registrations per Course</h2>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <select
+      <Card padding="p-0 overflow-hidden">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E2E8F0] p-5 sm:p-6">
+          <div>
+            <CardTitle>Registrations per Course</CardTitle>
+            <CardDescription>
+              {registrations.length > 0
+                ? `Showing ${registrations.length} registration record(s)${
+                    selectedCourseId ? ' for selected course.' : ' across all courses.'
+                  }`
+                : 'Enrollment, waitlist, and drop breakdown across offerings.'}
+            </CardDescription>
+          </div>
+          <div className="flex w-full flex-wrap items-end gap-2.5 sm:w-auto">
+            <Select
               id="reports-course-filter"
               name="courseId"
-              aria-label="Filter registrations by course"
+              label="Filter by Course"
               value={selectedCourseId}
               onChange={(e) => setSelectedCourseId(e.target.value)}
-              className="min-h-10 min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white sm:w-auto sm:max-w-xs"
+              className="w-full sm:w-64"
             >
               <option value="">All Courses</option>
               {courseSummaries.map((c) => (
@@ -160,166 +205,160 @@ export default function AdminReportsPage() {
                   {c.courseCode} — {c.courseTitle}
                 </option>
               ))}
-            </select>
-            <button
-              type="button"
-              disabled={exporting}
+            </Select>
+            <Button
+              variant="secondary"
+              icon={Download}
+              loading={exporting}
               onClick={handleExportRegistrations}
-              className="min-h-10 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {exporting ? 'Exporting...' : 'Export CSV'}
-            </button>
+            </Button>
           </div>
         </div>
 
         {courseSummaries.length === 0 ? (
-          <div className="mt-4">
-            <EmptyState title="No registration records found" description="Try selecting another course filter." />
+          <div className="p-5 sm:p-6">
+            <EmptyState
+              icon={FileSpreadsheet}
+              title="No registration records found"
+              description="Try selecting another course filter."
+            />
           </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[580px] text-left text-sm">
-              <caption className="sr-only">Per-course registration summary</caption>
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                <tr>
-                  <th scope="col" className="py-2 pr-4">Course</th>
-                  <th scope="col" className="py-2 pr-4">Title</th>
-                  <th scope="col" className="py-2 pr-4">Seats</th>
-                  <th scope="col" className="py-2 pr-4">Registered</th>
-                  <th scope="col" className="py-2 pr-4">Waitlisted</th>
-                  <th scope="col" className="py-2 pr-4">Dropped</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {courseSummaries.map((c) => (
-                  <tr key={c.courseId}>
-                    <td className="py-2.5 pr-4 font-mono whitespace-nowrap text-cyan-300">{c.courseCode}</td>
-                    <td className="py-2.5 pr-4 text-white">{c.courseTitle}</td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap text-slate-200">
-                      {c.enrolledCount}/{c.totalSeats}
-                    </td>
-                    <td className="py-2.5 pr-4 text-emerald-300">{c.registeredCount}</td>
-                    <td className="py-2.5 pr-4 text-amber-300">{c.waitlistedCount}</td>
-                    <td className="py-2.5 pr-4 text-slate-400">{c.droppedCount}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table className="rounded-none border-0 shadow-none">
+            <TableHead>
+              <tr>
+                <TableHeaderCell>Course</TableHeaderCell>
+                <TableHeaderCell>Title</TableHeaderCell>
+                <TableHeaderCell>Seats</TableHeaderCell>
+                <TableHeaderCell>Registered</TableHeaderCell>
+                <TableHeaderCell>Waitlisted</TableHeaderCell>
+                <TableHeaderCell>Dropped</TableHeaderCell>
+              </tr>
+            </TableHead>
+            <TableBody>
+              {courseSummaries.map((c) => (
+                <TableRow key={c.courseId}>
+                  <TableCell className="font-mono font-semibold whitespace-nowrap text-[#12355B]">
+                    {c.courseCode}
+                  </TableCell>
+                  <TableCell className="font-medium">{c.courseTitle}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {c.enrolledCount}/{c.totalSeats}
+                  </TableCell>
+                  <TableCell className="font-semibold text-[#15803D]">
+                    {c.registeredCount}
+                  </TableCell>
+                  <TableCell className="font-semibold text-[#B45309]">
+                    {c.waitlistedCount}
+                  </TableCell>
+                  <TableCell className="text-[#475569]">{c.droppedCount}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
+      </Card>
 
-        {registrations.length > 0 && (
-          <div className="mt-4 text-xs text-slate-400">
-            Showing {registrations.length} registration record(s)
-            {selectedCourseId ? ' for selected course.' : ' across all courses.'}
+      <Card padding="p-0 overflow-hidden">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E2E8F0] p-5 sm:p-6">
+          <div>
+            <CardTitle>Student Search ({studentPagination.total})</CardTitle>
+            <CardDescription>Search students by name or roll number.</CardDescription>
           </div>
-        )}
-      </div>
-
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-medium text-white">
-            Student Search ({studentPagination.total})
-          </h2>
-          <input
+          <Input
             id="reports-student-search"
             name="studentSearch"
             type="search"
             aria-label="Search students by name or roll number"
-            placeholder="Search by name or roll number..."
+            placeholder="Search name or roll number..."
             value={query}
             onChange={(e) => {
               setStudentPage(1);
               setQuery(e.target.value);
             }}
-            className="min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white sm:max-w-xs"
+            className="w-full sm:w-72"
           />
         </div>
 
-        {students.length === 0 ? (
-          <div className="mt-4">
+        {studentsError ? (
+          <div className="p-5 sm:p-6">
+            <ErrorAlert message={studentsError} onRetry={loadStudents} />
+          </div>
+        ) : students.length === 0 ? (
+          <div className="p-5 sm:p-6">
             <EmptyState
+              icon={Users}
               title="No matching students"
               description={query ? `No student name or roll number matched "${query}".` : 'No students found.'}
             />
           </div>
         ) : (
           <>
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[560px] text-left text-sm">
-                <caption className="sr-only">Student search results</caption>
-                <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                  <tr>
-                    <th scope="col" className="py-2 pr-4">Roll Number</th>
-                    <th scope="col" className="py-2 pr-4">Name</th>
-                    <th scope="col" className="py-2 pr-4">Program</th>
-                    <th scope="col" className="py-2 pr-4">Sem</th>
-                    <th scope="col" className="py-2 pr-4">Fee Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80">
-                  {students.map((s) => (
-                    <tr key={s.id}>
-                      <td className="py-2.5 pr-4 font-mono whitespace-nowrap text-cyan-300">{s.rollNumber}</td>
-                      <td className="py-2.5 pr-4 text-white">{s.name}</td>
-                      <td className="py-2.5 pr-4 text-slate-300">{s.program || s.department}</td>
-                      <td className="py-2.5 pr-4 text-slate-300">{s.semester}</td>
-                      <td className="py-2.5 pr-4 whitespace-nowrap">
-                        <StatusBadge
-                          variant={s.feeDefaulter ? 'danger' : 'success'}
-                          label={s.feeDefaulter ? 'Defaulter' : 'Clear'}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-              <span>
-                Page {studentPagination.page} of {studentPagination.totalPages}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={studentPage <= 1}
-                  onClick={() => setStudentPage((p) => p - 1)}
-                  className="min-h-10 rounded-lg border border-slate-700 px-3.5 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  disabled={studentPage >= studentPagination.totalPages}
-                  onClick={() => setStudentPage((p) => p + 1)}
-                  className="min-h-10 rounded-lg border border-slate-700 px-3.5 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            <Table className="rounded-none border-0 shadow-none">
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>Roll Number</TableHeaderCell>
+                  <TableHeaderCell>Name</TableHeaderCell>
+                  <TableHeaderCell>Program</TableHeaderCell>
+                  <TableHeaderCell>Sem</TableHeaderCell>
+                  <TableHeaderCell>Fee Status</TableHeaderCell>
+                </tr>
+              </TableHead>
+              <TableBody>
+                {students.map((s) => (
+                  <TableRow key={s.id}>
+                    <TableCell className="font-mono font-semibold whitespace-nowrap text-[#12355B]">
+                      {s.rollNumber}
+                    </TableCell>
+                    <TableCell className="font-medium">{s.name}</TableCell>
+                    <TableCell className="text-[#475569]">{s.program || s.department}</TableCell>
+                    <TableCell className="text-[#475569]">{s.semester}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <StatusBadge
+                        status={s.feeDefaulter ? 'rejected' : 'paid'}
+                        label={s.feeDefaulter ? 'Defaulter' : 'Clear'}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <TablePagination
+              page={studentPagination.page}
+              totalPages={studentPagination.totalPages}
+              total={studentPagination.total}
+              label="students"
+              onPageChange={setStudentPage}
+            />
           </>
         )}
-      </div>
+      </Card>
 
       <ConfirmDialog
-        open={Boolean(confirmCloseWindow)}
-        title="Close Registration Window?"
+        open={Boolean(confirmWindowToggle)}
+        title={
+          confirmWindowToggle?.nextIsOpen
+            ? 'Open Registration Window?'
+            : 'Close Registration Window?'
+        }
         message={
-          confirmCloseWindow
-            ? `Are you sure you want to close course registration for Semester ${confirmCloseWindow.semester}? Students will immediately be blocked from registering.`
+          confirmWindowToggle
+            ? confirmWindowToggle.nextIsOpen
+              ? `Open course registration for Semester ${confirmWindowToggle.semester}? Eligible students will be able to enroll.`
+              : `Are you sure you want to close course registration for Semester ${confirmWindowToggle.semester}? Students will immediately be blocked from registering.`
             : ''
         }
-        confirmLabel="Close Window"
-        destructive
+        confirmLabel={confirmWindowToggle?.nextIsOpen ? 'Open Window' : 'Close Window'}
+        destructive={!confirmWindowToggle?.nextIsOpen}
         onConfirm={() => {
-          const sem = confirmCloseWindow.semester;
-          setConfirmCloseWindow(null);
-          applyWindowToggle(sem, false);
+          const { semester, nextIsOpen } = confirmWindowToggle;
+          setConfirmWindowToggle(null);
+          applyWindowToggle(semester, nextIsOpen);
         }}
-        onCancel={() => setConfirmCloseWindow(null)}
+        onCancel={() => setConfirmWindowToggle(null)}
       />
-    </section>
+    </div>
   );
 }

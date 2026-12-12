@@ -1,11 +1,79 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CalendarClock, CheckCircle2, Plus, Save, Trash2 } from 'lucide-react';
 import { api } from '../../api/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import PageHeader from '../../components/PageHeader.jsx';
+import Card from '../../components/Card.jsx';
+import Button from '../../components/Button.jsx';
+import Alert from '../../components/Alert.jsx';
+import Modal from '../../components/Modal.jsx';
+import { Input, Select } from '../../components/FormFields.jsx';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '../../components/Table.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorAlert from '../../components/ErrorAlert.jsx';
 import { TableSkeleton } from '../../components/Skeleton.jsx';
 import StatusBadge from '../../components/StatusBadge.jsx';
+
+const inlineInputClass =
+  'min-h-9 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs text-[#0F172A] focus:border-[#12355B]';
+
+function timeToMinutes(hhmm) {
+  const [h, m] = String(hhmm || '00:00')
+    .split(':')
+    .map((n) => Number.parseInt(n, 10));
+  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+  return h * 60 + m;
+}
+
+function computeRowClashes(exams) {
+  const map = new Map();
+  const dateSheetExams = exams.filter((e) => !e.opensAt);
+
+  for (let i = 0; i < dateSheetExams.length; i += 1) {
+    const a = dateSheetExams[i];
+    const aStart = timeToMinutes(a.startTime);
+    const aEnd = aStart + (Number(a.durationMinutes) || 120);
+
+    for (let j = i + 1; j < dateSheetExams.length; j += 1) {
+      const b = dateSheetExams[j];
+      if (a.date !== b.date) continue;
+
+      const bStart = timeToMinutes(b.startTime);
+      const bEnd = bStart + (Number(b.durationMinutes) || 120);
+      const overlaps = aStart < bEnd && bStart < aEnd;
+      if (!overlaps) continue;
+
+      const reasonsForA = [];
+      const reasonsForB = [];
+
+      if (String(a.room).trim().toLowerCase() === String(b.room).trim().toLowerCase()) {
+        reasonsForA.push(`Room clash with ${b.courseCode} in ${a.room} (${b.startTime})`);
+        reasonsForB.push(`Room clash with ${a.courseCode} in ${b.room} (${a.startTime})`);
+      }
+
+      if (a.semester && b.semester && a.semester === b.semester) {
+        reasonsForA.push(`Same-semester overlap with ${b.courseCode} (${b.startTime})`);
+        reasonsForB.push(`Same-semester overlap with ${a.courseCode} (${a.startTime})`);
+      }
+
+      if (reasonsForA.length > 0) {
+        map.set(a.id, [...(map.get(a.id) || []), ...reasonsForA]);
+      }
+      if (reasonsForB.length > 0) {
+        map.set(b.id, [...(map.get(b.id) || []), ...reasonsForB]);
+      }
+    }
+  }
+  return map;
+}
 
 export default function AdminExamsPage() {
   const { toast } = useToast();
@@ -15,7 +83,6 @@ export default function AdminExamsPage() {
   const [clashError, setClashError] = useState('');
   const [edits, setEdits] = useState({});
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
   const [savingId, setSavingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [publishing, setPublishing] = useState(false);
@@ -23,15 +90,20 @@ export default function AdminExamsPage() {
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [loadError, setLoadError] = useState('');
 
+  // Create Entry Modal
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createErrors, setCreateErrors] = useState({});
+  const [createServerError, setCreateServerError] = useState('');
   const [newExam, setNewExam] = useState({
     courseId: '',
     title: '',
     type: 'final',
     date: '2027-05-16',
     startTime: '09:00',
-    durationMinutes: 120,
+    durationMinutes: '120',
     room: 'LH-1',
-    totalMarks: 100,
+    totalMarks: '100',
   });
 
   const loadData = useCallback(async () => {
@@ -66,23 +138,54 @@ export default function AdminExamsPage() {
     loadData();
   }, [loadData]);
 
+  function openCreateModal() {
+    setCreateErrors({});
+    setCreateServerError('');
+    setNewExam((prev) => ({
+      ...prev,
+      title: '',
+      courseId: prev.courseId || (courses[0] ? String(courses[0].id) : ''),
+    }));
+    setCreateOpen(true);
+  }
+
+  function validateCreateExam() {
+    const errs = {};
+    if (!newExam.courseId) errs.courseId = 'Please select a course.';
+    if (!newExam.title.trim()) errs.title = 'Exam title is required.';
+    if (!newExam.date.trim()) errs.date = 'Exam date is required.';
+    if (!/^\d{2}:\d{2}$/.test(newExam.startTime.trim())) {
+      errs.startTime = 'Use HH:MM 24-hour format (e.g. 09:00).';
+    }
+    if (!newExam.room.trim()) errs.room = 'Room is required.';
+    setCreateErrors(errs);
+    return Object.keys(errs).length === 0;
+  }
+
   async function handleCreateExam(e) {
     e.preventDefault();
+    setCreateServerError('');
     setClashes([]);
     setClashError('');
+    if (!validateCreateExam()) return;
+
     setCreating(true);
     try {
       const data = await api.post('/api/admin/exams', {
-        ...newExam,
         courseId: Number(newExam.courseId),
+        title: newExam.title.trim(),
+        type: newExam.type,
+        date: newExam.date,
+        startTime: newExam.startTime.trim(),
         durationMinutes: Number(newExam.durationMinutes),
+        room: newExam.room.trim(),
         totalMarks: Number(newExam.totalMarks),
       });
       toast.success(data.message);
-      setNewExam((p) => ({ ...p, title: '' }));
+      setCreateOpen(false);
       await loadData();
     } catch (err) {
-      setClashError(err.message);
+      setCreateServerError(err.message);
       if (err.data?.clashes) setClashes(err.data.clashes);
       toast.error(err.message);
     } finally {
@@ -143,49 +246,192 @@ export default function AdminExamsPage() {
 
   if (loading) return <TableSkeleton rows={6} />;
 
+  const rowClashMap = computeRowClashes(exams);
+
   return (
-    <section className="space-y-6">
+    <div className="space-y-6">
+      <PageHeader
+        title="Manage Exams & Date Sheet"
+        description="Schedule examinations, resolve room or timetable clashes, and publish the official date sheet."
+        actions={
+          <div className="flex flex-wrap gap-2.5">
+            <Button variant="secondary" icon={Plus} onClick={openCreateModal}>
+              Create Entry
+            </Button>
+            <Button
+              variant="primary"
+              icon={CheckCircle2}
+              loading={publishing}
+              onClick={() => setConfirmPublish(true)}
+            >
+              {publishing ? 'Publishing...' : 'Publish Date Sheet'}
+            </Button>
+          </div>
+        }
+      />
+
       <ErrorAlert message={loadError} onRetry={loadData} />
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold text-white">Manage Exams &amp; Date Sheet</h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Create, edit, or delete exam entries. Room and student timetable clashes block publishing.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={publishing}
-            onClick={() => setConfirmPublish(true)}
-            className="min-h-10 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {publishing ? 'Publishing...' : 'Publish Date Sheet'}
-          </button>
-        </div>
+      {(clashError || clashes.length > 0) && (
+        <Alert
+          variant="error"
+          title={clashError || 'Cannot publish date sheet: exam clashes detected'}
+        >
+          {clashes.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-xs">
+              {clashes.map((c, idx) => (
+                <li key={idx}>{c.message}</li>
+              ))}
+            </ul>
+          )}
+        </Alert>
+      )}
 
-        {(clashError || clashes.length > 0) && (
-          <div role="alert" className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
-            <div className="font-semibold">{clashError || 'Clash detected:'}</div>
-            {clashes.length > 0 && (
-              <ul className="mt-2 list-disc space-y-1 pl-4">
-                {clashes.map((c, idx) => (
-                  <li key={idx}>{c.message}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+      {exams.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={CalendarClock}
+            title="No exam entries found"
+            description="Create your first exam entry using the Create Entry button above."
+            action={
+              <Button variant="primary" icon={Plus} onClick={openCreateModal}>
+                Create Entry
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <Table>
+          <TableHead>
+            <tr>
+              <TableHeaderCell>Course &amp; Title</TableHeaderCell>
+              <TableHeaderCell>Date</TableHeaderCell>
+              <TableHeaderCell>Time</TableHeaderCell>
+              <TableHeaderCell>Room</TableHeaderCell>
+              <TableHeaderCell>Status &amp; Clashes</TableHeaderCell>
+              <TableHeaderCell>Actions</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <TableBody>
+            {exams.map((ex) => {
+              const ed = edits[ex.id] || {};
+              const isBusy = savingId === ex.id || deletingId === ex.id;
+              const clashReasons = rowClashMap.get(ex.id) || [];
+              return (
+                <TableRow key={ex.id}>
+                  <TableCell>
+                    <div className="font-mono text-xs font-bold text-[#12355B]">
+                      {ex.courseCode} {ex.semester ? `· Sem ${ex.semester}` : ''}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 font-medium text-[#0F172A]">
+                      <span>{ex.title}</span>
+                      {Boolean(ex.isRevised) && <StatusBadge status="revised" label="Revised" />}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <input
+                      id={`exam-date-${ex.id}`}
+                      name={`exam-date-${ex.id}`}
+                      type="text"
+                      aria-label={`Date for ${ex.title}`}
+                      value={ed.date ?? ex.date}
+                      onChange={(e) =>
+                        setEdits((p) => ({ ...p, [ex.id]: { ...p[ex.id], date: e.target.value } }))
+                      }
+                      className={`${inlineInputClass} w-28`}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <input
+                      id={`exam-time-${ex.id}`}
+                      name={`exam-time-${ex.id}`}
+                      type="text"
+                      aria-label={`Time for ${ex.title}`}
+                      value={ed.startTime ?? ex.startTime}
+                      onChange={(e) =>
+                        setEdits((p) => ({
+                          ...p,
+                          [ex.id]: { ...p[ex.id], startTime: e.target.value },
+                        }))
+                      }
+                      className={`${inlineInputClass} w-16`}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <input
+                      id={`exam-room-${ex.id}`}
+                      name={`exam-room-${ex.id}`}
+                      type="text"
+                      aria-label={`Room for ${ex.title}`}
+                      value={ed.room ?? ex.room}
+                      onChange={(e) =>
+                        setEdits((p) => ({ ...p, [ex.id]: { ...p[ex.id], room: e.target.value } }))
+                      }
+                      className={`${inlineInputClass} w-24`}
+                    />
+                  </TableCell>
+                  <TableCell className="min-w-48">
+                    <div className="flex flex-col items-start gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusBadge
+                          status={ex.isDateSheetPublished ? 'published' : 'draft'}
+                          label={ex.isDateSheetPublished ? 'Published' : 'Draft'}
+                        />
+                        {clashReasons.length > 0 && (
+                          <StatusBadge status="clash" label="Clash" />
+                        )}
+                      </div>
+                      {clashReasons.length > 0 && (
+                        <p className="text-xs leading-snug font-medium text-[#B91C1C]">
+                          {clashReasons.join('; ')}
+                        </p>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <div className="flex gap-1.5">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={Save}
+                        disabled={isBusy}
+                        loading={savingId === ex.id}
+                        onClick={() => handleSaveExam(ex.id)}
+                      >
+                        {savingId === ex.id ? 'Saving...' : 'Save'}
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        icon={Trash2}
+                        disabled={isBusy}
+                        loading={deletingId === ex.id}
+                        onClick={() => setDeleteTarget(ex)}
+                      >
+                        {deletingId === ex.id ? 'Deleting...' : 'Delete'}
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
 
-        <form onSubmit={handleCreateExam} className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <select
-            id="new-exam-course"
-            name="courseId"
-            aria-label="Course for new exam"
+      <Modal
+        open={createOpen}
+        title="Create Exam Entry"
+        description="Schedule a new examination date, room, and time. Server checks for clashes automatically."
+        onClose={() => !creating && setCreateOpen(false)}
+      >
+        <form onSubmit={handleCreateExam} noValidate className="space-y-4">
+          <Select
+            id="modal-exam-course"
+            label="Course"
             value={newExam.courseId}
             onChange={(e) => setNewExam((p) => ({ ...p, courseId: e.target.value }))}
-            className="min-h-10 min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            error={createErrors.courseId}
             required
           >
             {courses.map((c) => (
@@ -193,169 +439,99 @@ export default function AdminExamsPage() {
                 {c.code} — {c.title}
               </option>
             ))}
-          </select>
+          </Select>
 
-          <input
-            id="new-exam-title"
-            name="title"
-            type="text"
-            aria-label="Exam title"
-            placeholder="Exam title"
-            value={newExam.title}
-            onChange={(e) => setNewExam((p) => ({ ...p, title: e.target.value }))}
-            className="min-h-10 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-            required
-          />
-
-          <div className="flex gap-2">
-            <input
-              id="new-exam-date"
-              name="date"
-              type="date"
-              aria-label="Exam date"
-              value={newExam.date}
-              onChange={(e) => setNewExam((p) => ({ ...p, date: e.target.value }))}
-              className="min-h-10 w-3/5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              id="modal-exam-title"
+              label="Exam Title"
+              type="text"
+              placeholder="Final Examination"
+              value={newExam.title}
+              onChange={(e) => setNewExam((p) => ({ ...p, title: e.target.value }))}
+              error={createErrors.title}
               required
             />
-            <input
-              id="new-exam-time"
-              name="startTime"
+            <Select
+              id="modal-exam-type"
+              label="Type"
+              value={newExam.type}
+              onChange={(e) => setNewExam((p) => ({ ...p, type: e.target.value }))}
+            >
+              <option value="midterm">Midterm</option>
+              <option value="final">Final</option>
+            </Select>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Input
+              id="modal-exam-date"
+              label="Date"
+              type="date"
+              value={newExam.date}
+              onChange={(e) => setNewExam((p) => ({ ...p, date: e.target.value }))}
+              error={createErrors.date}
+              required
+            />
+            <Input
+              id="modal-exam-time"
+              label="Start Time"
               type="text"
-              aria-label="Start time"
               placeholder="09:00"
               value={newExam.startTime}
               onChange={(e) => setNewExam((p) => ({ ...p, startTime: e.target.value }))}
-              className="min-h-10 w-2/5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
+              error={createErrors.startTime}
               required
             />
-          </div>
-
-          <div className="flex gap-2">
-            <input
-              id="new-exam-room"
-              name="room"
+            <Input
+              id="modal-exam-room"
+              label="Room"
               type="text"
-              aria-label="Room"
-              placeholder="Room"
+              placeholder="LH-1"
               value={newExam.room}
               onChange={(e) => setNewExam((p) => ({ ...p, room: e.target.value }))}
-              className="min-h-10 w-1/2 rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
+              error={createErrors.room}
               required
             />
-            <button
-              type="submit"
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              id="modal-exam-duration"
+              label="Duration (minutes)"
+              type="number"
+              min="15"
+              value={newExam.durationMinutes}
+              onChange={(e) => setNewExam((p) => ({ ...p, durationMinutes: e.target.value }))}
+              required
+            />
+            <Input
+              id="modal-exam-marks"
+              label="Total Marks"
+              type="number"
+              min="1"
+              value={newExam.totalMarks}
+              onChange={(e) => setNewExam((p) => ({ ...p, totalMarks: e.target.value }))}
+              required
+            />
+          </div>
+
+          {createServerError ? <Alert variant="error" message={createServerError} /> : null}
+
+          <div className="flex justify-end gap-2.5 border-t border-[#E2E8F0] pt-4">
+            <Button
+              variant="secondary"
               disabled={creating}
-              className="min-h-10 w-1/2 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => setCreateOpen(false)}
             >
-              {creating ? 'Adding...' : 'Add Entry'}
-            </button>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" icon={Plus} loading={creating}>
+              {creating ? 'Creating...' : 'Create Exam'}
+            </Button>
           </div>
         </form>
-      </div>
-
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        {exams.length === 0 ? (
-          <EmptyState title="No exam entries found" description="Create an exam entry above to get started." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[740px] text-left text-xs">
-              <caption className="sr-only">Scheduled exam entries</caption>
-              <thead className="border-b border-slate-800 uppercase text-slate-400">
-                <tr>
-                  <th scope="col" className="py-2 pr-3">Course</th>
-                  <th scope="col" className="py-2 pr-3">Title</th>
-                  <th scope="col" className="py-2 pr-3">Date / Time / Room</th>
-                  <th scope="col" className="py-2 pr-3">Status</th>
-                  <th scope="col" className="py-2 pr-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {exams.map((ex) => {
-                  const ed = edits[ex.id] || {};
-                  const isBusy = savingId === ex.id || deletingId === ex.id;
-                  return (
-                    <tr key={ex.id}>
-                      <td className="py-2.5 pr-3 font-mono whitespace-nowrap text-cyan-300">{ex.courseCode}</td>
-                      <td className="py-2.5 pr-3 text-slate-100">
-                        {ex.title}
-                        {Boolean(ex.isRevised) && (
-                          <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
-                            Revised
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <div className="flex gap-1.5">
-                          <input
-                            id={`exam-date-${ex.id}`}
-                            name={`exam-date-${ex.id}`}
-                            type="text"
-                            aria-label={`Date for ${ex.title}`}
-                            value={ed.date ?? ex.date}
-                            onChange={(e) =>
-                              setEdits((p) => ({ ...p, [ex.id]: { ...p[ex.id], date: e.target.value } }))
-                            }
-                            className="min-h-9 w-24 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                          />
-                          <input
-                            id={`exam-time-${ex.id}`}
-                            name={`exam-time-${ex.id}`}
-                            type="text"
-                            aria-label={`Time for ${ex.title}`}
-                            value={ed.startTime ?? ex.startTime}
-                            onChange={(e) =>
-                              setEdits((p) => ({ ...p, [ex.id]: { ...p[ex.id], startTime: e.target.value } }))
-                            }
-                            className="min-h-9 w-16 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                          />
-                          <input
-                            id={`exam-room-${ex.id}`}
-                            name={`exam-room-${ex.id}`}
-                            type="text"
-                            aria-label={`Room for ${ex.title}`}
-                            value={ed.room ?? ex.room}
-                            onChange={(e) =>
-                              setEdits((p) => ({ ...p, [ex.id]: { ...p[ex.id], room: e.target.value } }))
-                            }
-                            className="min-h-9 w-24 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                          />
-                        </div>
-                      </td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap">
-                        <StatusBadge
-                          variant={ex.isDateSheetPublished ? 'success' : 'warning'}
-                          label={ex.isDateSheetPublished ? 'Published' : 'Draft'}
-                        />
-                      </td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap">
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleSaveExam(ex.id)}
-                            className="min-h-9 rounded-lg bg-slate-800 px-3 py-1.5 text-cyan-300 hover:bg-slate-700 disabled:opacity-50"
-                          >
-                            {savingId === ex.id ? 'Saving...' : 'Save'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setDeleteTarget(ex)}
-                            className="min-h-9 rounded-lg bg-rose-500/20 px-3 py-1.5 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
-                          >
-                            {deletingId === ex.id ? 'Deleting...' : 'Delete'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      </Modal>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
@@ -380,6 +556,6 @@ export default function AdminExamsPage() {
         onConfirm={confirmPublishDatesheet}
         onCancel={() => setConfirmPublish(false)}
       />
-    </section>
+    </div>
   );
 }

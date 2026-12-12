@@ -3,7 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { CardSkeleton } from './components/Skeleton.jsx';
-import MainLayout from './layout/MainLayout.jsx';
+import AppShell from './layout/AppShell.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import VerifyChallanPage from './pages/VerifyChallanPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
@@ -33,7 +33,7 @@ export default function App() {
     <ErrorBoundary>
       <ToastProvider>
         <AuthProvider>
-          <MainLayout>
+          <AppShell>
             <Routes>
               <Route path="/" element={<HomeRedirect />} />
               <Route path="/login" element={<LoginPage />} />
@@ -42,7 +42,7 @@ export default function App() {
               {adminRoutes}
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
-          </MainLayout>
+          </AppShell>
         </AuthProvider>
       </ToastProvider>
     </ErrorBoundary>

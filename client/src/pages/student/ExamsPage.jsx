@@ -1,21 +1,48 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CalendarClock, ClipboardCheck, Printer, Shield } from 'lucide-react';
 import { api } from '../../api/api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
+import PageHeader from '../../components/PageHeader.jsx';
+import { Card, CardDescription, CardHeader, CardTitle } from '../../components/Card.jsx';
+import Button from '../../components/Button.jsx';
+import Alert from '../../components/Alert.jsx';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '../../components/Table.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorAlert from '../../components/ErrorAlert.jsx';
 import { TableSkeleton } from '../../components/Skeleton.jsx';
 import StatusBadge from '../../components/StatusBadge.jsx';
+import { formatDate, formatDateTime, formatTime } from '../../utils/formatDate.js';
+
+function getExamWindowState(opensAt, closesAt) {
+  const now = Date.now();
+  const opensMs = new Date(opensAt).getTime();
+  const closesMs = new Date(closesAt).getTime();
+
+  if (now < opensMs) {
+    return { status: 'unpaid', label: 'Not yet open', isOpen: false };
+  }
+  if (now > closesMs) {
+    return { status: 'closed', label: 'Ended', isOpen: false };
+  }
+  return { status: 'open', label: 'Open', isOpen: true };
+}
 
 export default function ExamsPage() {
+  const { user } = useAuth();
   const { toast } = useToast();
+  const [activeTab, setActiveTab] = useState('datesheet');
   const [datesheet, setDatesheet] = useState(null);
   const [onlineExams, setOnlineExams] = useState([]);
-  const [activeAttempt, setActiveAttempt] = useState(null);
-  const [answers, setAnswers] = useState({});
   const [loading, setLoading] = useState(true);
-  const [startingId, setStartingId] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const loadExams = useCallback(async () => {
@@ -40,191 +67,225 @@ export default function ExamsPage() {
     loadExams();
   }, [loadExams]);
 
-  async function startQuiz(examId) {
-    setStartingId(examId);
-    try {
-      const data = await api.post(`/api/exams/${examId}/start`);
-      setActiveAttempt(data);
-      setAnswers(data.answers || {});
-      toast.info(data.resumed ? 'Resumed your in-progress attempt.' : 'Quiz started!');
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setStartingId(null);
-    }
-  }
-
-  async function selectAnswer(qId, optIdx) {
-    const next = { ...answers, [String(qId)]: optIdx };
-    setAnswers(next);
-    if (!activeAttempt) return;
-    setSaving(true);
-    try {
-      await api.patch(`/api/exams/${activeAttempt.examId}/answers`, {
-        answers: { [String(qId)]: optIdx },
-      });
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function submitQuiz() {
-    if (!activeAttempt) return;
-    setSubmitting(true);
-    try {
-      const res = await api.post(`/api/exams/${activeAttempt.examId}/submit`, { answers });
-      toast.success(`Submitted! Score: ${res.score} / ${res.totalMarks}`);
-      setActiveAttempt(null);
-      setAnswers({});
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   if (loading) {
     return <TableSkeleton rows={5} />;
   }
 
   return (
-    <section className="space-y-6">
+    <div className="space-y-6">
+      <div className="no-print">
+        <PageHeader
+          title="Exams & Quizzes"
+          description="Inspect your personalized examination date sheet or enter an active online assessment."
+          actions={
+            activeTab === 'datesheet' && !datesheet?.blocked && datesheet?.exams?.length > 0 ? (
+              <Button variant="secondary" icon={Printer} onClick={() => window.print()}>
+                Print Date Sheet
+              </Button>
+            ) : null
+          }
+        />
+      </div>
+
       <ErrorAlert message={error} onRetry={loadExams} />
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <h1 className="text-2xl font-semibold text-white">My Exam Date Sheet</h1>
+      <div
+        role="tablist"
+        aria-label="Examination sections"
+        className="no-print flex border-b border-[#E2E8F0]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'datesheet'}
+          onClick={() => setActiveTab('datesheet')}
+          className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-5 py-2.5 text-sm font-semibold transition ${
+            activeTab === 'datesheet'
+              ? 'border-[#12355B] text-[#12355B]'
+              : 'border-transparent text-[#475569] hover:text-[#0F172A]'
+          }`}
+        >
+          <CalendarClock className="h-4 w-4" aria-hidden="true" />
+          <span>Date Sheet</span>
+        </button>
 
-        {datesheet?.blocked ? (
-          <div role="alert" className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-sm font-medium text-rose-200">
-            {datesheet.message}
-          </div>
-        ) : !datesheet?.exams || datesheet.exams.length === 0 ? (
-          <div className="mt-4">
-            <EmptyState
-              title="No published exams on your date sheet"
-              description="Your personalized exam schedule will appear here once published by administration."
-            />
-          </div>
-        ) : (
-          <div className="mt-4 space-y-3">
-            {datesheet.exams.map((ex) => (
-              <div
-                key={ex.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-4"
-              >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-cyan-300">{ex.courseCode}</span>
-                    <h2 className="font-medium text-white">{ex.title}</h2>
-                    {Boolean(ex.isRevised) && <StatusBadge variant="warning" label="Revised" />}
-                  </div>
-                  <p className="mt-1 text-xs text-slate-400">
-                    {ex.date} at {ex.startTime} ({ex.durationMinutes} min) · Room {ex.room} · {ex.totalMarks} marks
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'online'}
+          onClick={() => setActiveTab('online')}
+          className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-5 py-2.5 text-sm font-semibold transition ${
+            activeTab === 'online'
+              ? 'border-[#12355B] text-[#12355B]'
+              : 'border-transparent text-[#475569] hover:text-[#0F172A]'
+          }`}
+        >
+          <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+          <span>Online Exams ({onlineExams.length})</span>
+        </button>
       </div>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <h2 className="text-xl font-semibold text-white">Online MCQ Exams</h2>
-        {onlineExams.length === 0 ? (
-          <div className="mt-4">
-            <EmptyState
-              title="No online exams scheduled"
-              description="Online quizzes and MCQ assessments will show up here when configured by faculty."
-            />
+      {activeTab === 'datesheet' ? (
+        <div role="tabpanel" className="space-y-4">
+          <div className="hidden print:block border-b border-[#CBD5E1] pb-4 mb-4">
+            <div className="flex items-center gap-2">
+              <Shield className="h-5 w-5 text-[#12355B]" aria-hidden="true" />
+              <h1 className="font-heading text-xl font-bold text-[#12355B]">
+                CampusFlow University — Personal Exam Date Sheet
+              </h1>
+            </div>
+            <p className="mt-1 text-xs text-[#475569]">
+              {user?.name} ({user?.rollNumber}) · Semester {user?.semester} · {user?.department}
+            </p>
           </div>
-        ) : (
-          <div className="mt-4 space-y-3">
-            {onlineExams.map((ox) => (
-              <div
-                key={ox.id}
-                className="flex flex-col justify-between gap-4 rounded-lg border border-slate-800 bg-slate-950/60 p-4 sm:flex-row sm:items-center"
-              >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-cyan-300">{ox.courseCode}</span>
-                    <h3 className="font-medium text-white">{ox.title}</h3>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-400">
-                    {ox.questionCount} questions · {ox.durationMinutes} min · Opens:{' '}
-                    {new Date(ox.opensAt).toLocaleString()} · Closes:{' '}
-                    {new Date(ox.closesAt).toLocaleString()}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={startingId === ox.id}
-                  onClick={() => startQuiz(ox.id)}
-                  className="min-h-10 shrink-0 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
+
+          {datesheet?.blocked ? (
+            <Alert
+              variant="error"
+              title="Exam entry blocked: fee unpaid"
+              message={datesheet.message || 'Exam entry blocked: fee unpaid'}
+              action={
+                <Link
+                  to="/student/fees"
+                  className="inline-flex min-h-9 items-center rounded-lg bg-[#12355B] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2A48]"
                 >
-                  {startingId === ox.id ? 'Starting...' : 'Start / Resume'}
-                </button>
+                  Pay Fee Challan
+                </Link>
+              }
+            />
+          ) : !datesheet?.exams || datesheet.exams.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon={CalendarClock}
+                title="No published exams on your date sheet"
+                description="Your personalized exam schedule will appear here once published by administration."
+              />
+            </Card>
+          ) : (
+            <Card padding="p-0 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] p-5 sm:p-6">
+                <div>
+                  <CardTitle>Published Examination Date Sheet</CardTitle>
+                  <CardDescription>
+                    Sorted chronologically for your registered courses.
+                  </CardDescription>
+                </div>
+                <div className="no-print">
+                  <Button variant="secondary" size="sm" icon={Printer} onClick={() => window.print()}>
+                    Print
+                  </Button>
+                </div>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
 
-      {activeAttempt && (
-        <div className="rounded-xl border border-cyan-500/40 bg-slate-900 p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold text-white">
-              Active Quiz Attempt ({activeAttempt.remainingSeconds}s remaining)
-            </h2>
-            <span className="text-xs text-slate-400">{saving ? 'Saving...' : 'Auto-saved'}</span>
-          </div>
+              <Table className="rounded-none border-0 shadow-none">
+                <TableHead>
+                  <tr>
+                    <TableHeaderCell>Date</TableHeaderCell>
+                    <TableHeaderCell>Time</TableHeaderCell>
+                    <TableHeaderCell>Course</TableHeaderCell>
+                    <TableHeaderCell>Room</TableHeaderCell>
+                    <TableHeaderCell>Marks</TableHeaderCell>
+                    <TableHeaderCell>Status</TableHeaderCell>
+                  </tr>
+                </TableHead>
+                <TableBody>
+                  {datesheet.exams.map((ex) => (
+                    <TableRow key={ex.id}>
+                      <TableCell className="font-medium whitespace-nowrap">
+                        {formatDate(ex.date)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-[#475569]">
+                        {formatTime(ex.startTime)} ({ex.durationMinutes} min)
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-mono text-xs font-semibold text-[#12355B]">
+                          {ex.courseCode}
+                        </div>
+                        <div className="font-medium text-[#0F172A]">{ex.title}</div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-semibold text-[#0F172A]">
+                        {ex.room}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-[#475569]">
+                        {ex.totalMarks}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {Boolean(ex.isRevised) ? (
+                          <StatusBadge status="revised" label="Revised" />
+                        ) : (
+                          <StatusBadge status="published" label="Scheduled" />
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+          )}
+        </div>
+      ) : (
+        <div role="tabpanel" className="space-y-4">
+          {onlineExams.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon={ClipboardCheck}
+                title="No online exams scheduled"
+                description="Online quizzes and MCQ assessments will show up here when configured by faculty."
+              />
+            </Card>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {onlineExams.map((ox) => {
+                const win = getExamWindowState(ox.opensAt, ox.closesAt);
+                return (
+                  <Card key={ox.id} className="flex flex-col justify-between gap-4">
+                    <div>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#12355B]">
+                          {ox.courseCode} · Semester {ox.semester}
+                        </span>
+                        <StatusBadge status={win.status} label={win.label} />
+                      </div>
+                      <h2 className="mt-2 font-heading text-lg font-bold text-[#0F172A]">
+                        {ox.title}
+                      </h2>
+                      <dl className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#475569]">
+                        <div>
+                          <dt className="font-semibold text-[#0F172A]">Questions</dt>
+                          <dd>{ox.questionCount} MCQs</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-[#0F172A]">Duration</dt>
+                          <dd>{ox.durationMinutes} minutes</dd>
+                        </div>
+                        <div className="col-span-2">
+                          <dt className="font-semibold text-[#0F172A]">Window</dt>
+                          <dd>
+                            {formatDateTime(ox.opensAt)} – {formatDateTime(ox.closesAt)}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
 
-          <div className="mt-4 space-y-4">
-            {activeAttempt.questions.map((q, idx) => (
-              <fieldset key={q.id} className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                <legend className="px-1 text-sm font-medium text-white">
-                  {idx + 1}. {q.text} ({q.marks}m)
-                </legend>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {q.options.map((opt, optIdx) => {
-                    const checked = answers[String(q.id)] === optIdx;
-                    return (
-                      <label
-                        key={optIdx}
-                        className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs ${
-                          checked
-                            ? 'border-cyan-400 bg-cyan-500/15 text-white'
-                            : 'border-slate-800 bg-slate-900 text-slate-300'
+                    <div className="flex justify-end border-t border-[#E2E8F0] pt-4">
+                      <Link
+                        to={`/student/exams/${ox.id}`}
+                        className={`inline-flex min-h-10 items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                          win.isOpen
+                            ? 'bg-[#12355B] text-white hover:bg-[#0E2A48]'
+                            : 'border border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-[#F8FAFC]'
                         }`}
                       >
-                        <input
-                          type="radio"
-                          name={`q-${q.id}`}
-                          checked={checked}
-                          onChange={() => selectAnswer(q.id, optIdx)}
-                        />
-                        <span>{opt}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            ))}
-          </div>
-
-          <div className="mt-5 flex justify-end gap-3">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={submitQuiz}
-              className="min-h-11 rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {submitting ? 'Submitting...' : 'Submit Quiz'}
-            </button>
-          </div>
+                        Take Exam
+                      </Link>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
-    </section>
+    </div>
   );
 }

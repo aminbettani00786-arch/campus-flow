@@ -1,18 +1,87 @@
 @import "tailwindcss";
 
-:where(a, button, input, select, textarea):focus-visible {
-  outline: 2px solid #22d3ee;
+:root {
+  --cf-primary: #12355B;
+  --cf-primary-hover: #0E2A48;
+  --cf-accent: #C9A227;
+  --cf-bg: #F5F7FA;
+  --cf-surface: #FFFFFF;
+  --cf-border: #E2E8F0;
+  --cf-text: #0F172A;
+  --cf-text-secondary: #475569;
+  --cf-success: #15803D;
+  --cf-warning: #B45309;
+  --cf-danger: #B91C1C;
+  --cf-info: #1D4ED8;
+}
+
+@theme {
+  --font-sans: "Source Sans 3", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: "Source Serif 4", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+  --font-heading: "Source Serif 4", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+
+  --color-navy: #12355B;
+  --color-navy-hover: #0E2A48;
+  --color-gold: #C9A227;
+  --color-portal-bg: #F5F7FA;
+  --color-portal-surface: #FFFFFF;
+  --color-portal-border: #E2E8F0;
+  --color-portal-ink: #0F172A;
+  --color-portal-muted: #475569;
+  --color-portal-success: #15803D;
+  --color-portal-warning: #B45309;
+  --color-portal-danger: #B91C1C;
+  --color-portal-info: #1D4ED8;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: var(--cf-text);
+    background-color: var(--cf-bg);
+  }
+
+  h1, h2, h3, .font-heading {
+    font-family: var(--font-serif);
+  }
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--cf-primary);
   outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgb(201 162 39 / 0.45);
 }
 
 dialog:modal {
+  margin: auto;
   width: calc(100% - 2rem);
-  max-width: 28rem;
+  max-width: 30rem;
   overscroll-behavior: contain;
 }
 
 dialog::backdrop {
-  background: rgb(2 6 23 / 0.75);
+  background: rgb(15 23 42 / 0.45);
+  backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  header,
+  aside,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
 }

@@ -1,27 +1,65 @@
 import { useCallback, useEffect, useState } from 'react';
+import { BookOpen, Pencil, Plus, Save } from 'lucide-react';
 import { api } from '../../api/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import PageHeader from '../../components/PageHeader.jsx';
+import Card from '../../components/Card.jsx';
+import Button from '../../components/Button.jsx';
+import Alert from '../../components/Alert.jsx';
+import Modal from '../../components/Modal.jsx';
+import ProgressBar from '../../components/ProgressBar.jsx';
+import { Input } from '../../components/FormFields.jsx';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '../../components/Table.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorAlert from '../../components/ErrorAlert.jsx';
 import { TableSkeleton } from '../../components/Skeleton.jsx';
+
+function getSeatMeta(remainingSeats, totalSeats) {
+  if (remainingSeats <= 0) {
+    return { tone: 'danger', textClass: 'text-[#B91C1C]' };
+  }
+  const ratio = totalSeats > 0 ? remainingSeats / totalSeats : 0;
+  if (remainingSeats <= 2 || ratio <= 0.35) {
+    return { tone: 'warning', textClass: 'text-[#B45309]' };
+  }
+  return { tone: 'success', textClass: 'text-[#15803D]' };
+}
+
+const INITIAL_COURSE = {
+  code: '',
+  title: '',
+  creditHours: '3',
+  semester: '6',
+  department: 'Computing',
+  totalSeats: '30',
+};
 
 export default function AdminCoursesPage() {
   const { toast } = useToast();
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [adding, setAdding] = useState(false);
-  const [savingId, setSavingId] = useState(null);
-  const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({});
   const [error, setError] = useState('');
-  const [newCourse, setNewCourse] = useState({
-    code: '',
-    title: '',
-    creditHours: 3,
-    semester: 6,
-    department: 'Computing',
-    totalSeats: 30,
-  });
+
+  // Add Course Modal state
+  const [addOpen, setAddOpen] = useState(false);
+  const [newCourse, setNewCourse] = useState(INITIAL_COURSE);
+  const [addErrors, setAddErrors] = useState({});
+  const [addServerError, setAddServerError] = useState('');
+  const [adding, setAdding] = useState(false);
+
+  // Edit Seats Modal state
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState({});
+  const [editErrors, setEditErrors] = useState({});
+  const [editServerError, setEditServerError] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadCourses = useCallback(async () => {
     setError('');
@@ -40,336 +78,395 @@ export default function AdminCoursesPage() {
     loadCourses();
   }, [loadCourses]);
 
+  function openAddModal() {
+    setNewCourse(INITIAL_COURSE);
+    setAddErrors({});
+    setAddServerError('');
+    setAddOpen(true);
+  }
+
+  function validateAddCourse() {
+    const errs = {};
+    if (!newCourse.code.trim()) errs.code = 'Course code is required.';
+    if (!newCourse.title.trim()) errs.title = 'Course title is required.';
+    if (!newCourse.department.trim()) errs.department = 'Department is required.';
+    const sem = Number(newCourse.semester);
+    if (!Number.isInteger(sem) || sem < 1 || sem > 8) {
+      errs.semester = 'Semester must be between 1 and 8.';
+    }
+    const cr = Number(newCourse.creditHours);
+    if (!Number.isInteger(cr) || cr < 1 || cr > 6) {
+      errs.creditHours = 'Credit hours must be between 1 and 6.';
+    }
+    const seats = Number(newCourse.totalSeats);
+    if (!Number.isInteger(seats) || seats < 1) {
+      errs.totalSeats = 'Total seats must be at least 1.';
+    }
+    setAddErrors(errs);
+    return Object.keys(errs).length === 0;
+  }
+
   async function handleAddCourse(e) {
     e.preventDefault();
+    setAddServerError('');
+    if (!validateAddCourse()) return;
+
     setAdding(true);
     try {
       const data = await api.post('/api/admin/courses', {
-        ...newCourse,
+        code: newCourse.code.trim(),
+        title: newCourse.title.trim(),
+        department: newCourse.department.trim(),
         creditHours: Number(newCourse.creditHours),
         semester: Number(newCourse.semester),
         totalSeats: Number(newCourse.totalSeats),
       });
       toast.success(data.message);
-      setNewCourse({
-        code: '',
-        title: '',
-        creditHours: 3,
-        semester: 6,
-        department: 'Computing',
-        totalSeats: 30,
-      });
+      setAddOpen(false);
       await loadCourses();
     } catch (err) {
+      setAddServerError(err.message);
       toast.error(err.message);
     } finally {
       setAdding(false);
     }
   }
 
-  function startEdit(course) {
-    setEditingId(course.id);
+  function openEditModal(course) {
+    setEditTarget(course);
     setEditForm({
       code: course.code,
       title: course.title,
-      creditHours: course.creditHours,
-      semester: course.semester,
       department: course.department,
-      totalSeats: course.totalSeats,
+      semester: String(course.semester),
+      creditHours: String(course.creditHours),
+      totalSeats: String(course.totalSeats),
     });
+    setEditErrors({});
+    setEditServerError('');
   }
 
-  async function saveEdit(courseId) {
-    setSavingId(courseId);
+  function validateEditCourse() {
+    if (!editTarget) return false;
+    const errs = {};
+    if (!String(editForm.code || '').trim()) errs.code = 'Course code is required.';
+    if (!String(editForm.title || '').trim()) errs.title = 'Course title is required.';
+    if (!String(editForm.department || '').trim()) errs.department = 'Department is required.';
+    const sem = Number(editForm.semester);
+    if (!Number.isInteger(sem) || sem < 1 || sem > 8) {
+      errs.semester = 'Semester must be between 1 and 8.';
+    }
+    const cr = Number(editForm.creditHours);
+    if (!Number.isInteger(cr) || cr < 1 || cr > 6) {
+      errs.creditHours = 'Credit hours must be between 1 and 6.';
+    }
+    const seats = Number(editForm.totalSeats);
+    if (!Number.isInteger(seats) || seats < 0) {
+      errs.totalSeats = 'Total seats must be 0 or greater.';
+    } else if (seats < editTarget.enrolledCount) {
+      errs.totalSeats = `Cannot reduce seats below currently enrolled count (${editTarget.enrolledCount}).`;
+    }
+    setEditErrors(errs);
+    return Object.keys(errs).length === 0;
+  }
+
+  async function handleSaveEdit(e) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditServerError('');
+    if (!validateEditCourse()) return;
+
+    setSavingEdit(true);
     try {
-      const data = await api.patch(`/api/admin/courses/${courseId}`, {
-        code: editForm.code,
-        title: editForm.title,
+      const data = await api.patch(`/api/admin/courses/${editTarget.id}`, {
+        code: String(editForm.code).trim(),
+        title: String(editForm.title).trim(),
+        department: String(editForm.department).trim(),
         creditHours: Number(editForm.creditHours),
         semester: Number(editForm.semester),
-        department: editForm.department,
         totalSeats: Number(editForm.totalSeats),
       });
       toast.success(data.message);
-      setEditingId(null);
+      setEditTarget(null);
       await loadCourses();
     } catch (err) {
+      setEditServerError(err.message);
       toast.error(err.message);
     } finally {
-      setSavingId(null);
+      setSavingEdit(false);
     }
   }
 
   if (loading) return <TableSkeleton rows={6} />;
 
   return (
-    <section className="space-y-6">
+    <div className="space-y-6">
+      <PageHeader
+        title="Manage Courses"
+        description="Inspect seat occupancy across course offerings, add new courses, and adjust seat capacities."
+        actions={
+          <Button variant="primary" icon={Plus} onClick={openAddModal}>
+            Add Course
+          </Button>
+        }
+      />
+
       <ErrorAlert message={error} onRetry={loadCourses} />
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <h1 className="text-2xl font-semibold text-white">Manage Courses</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Add courses or edit details and seat limits (waitlisted students promote automatically when seats increase).
-        </p>
+      {courses.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={BookOpen}
+            title="No courses found"
+            description="Create your first course offering using the Add Course button above."
+            action={
+              <Button variant="primary" icon={Plus} onClick={openAddModal}>
+                Add Course
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <Table>
+          <TableHead>
+            <tr>
+              <TableHeaderCell>Code</TableHeaderCell>
+              <TableHeaderCell>Course Title</TableHeaderCell>
+              <TableHeaderCell>Department</TableHeaderCell>
+              <TableHeaderCell>Sem / Cr</TableHeaderCell>
+              <TableHeaderCell>Seat Utilization</TableHeaderCell>
+              <TableHeaderCell>Actions</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <TableBody>
+            {courses.map((c) => {
+              const meta = getSeatMeta(c.remainingSeats, c.totalSeats);
+              return (
+                <TableRow key={c.id}>
+                  <TableCell className="font-mono font-semibold whitespace-nowrap text-[#12355B]">
+                    {c.code}
+                  </TableCell>
+                  <TableCell className="font-medium">{c.title}</TableCell>
+                  <TableCell className="text-[#475569]">{c.department}</TableCell>
+                  <TableCell className="whitespace-nowrap text-[#475569]">
+                    Sem {c.semester} · {c.creditHours} cr
+                  </TableCell>
+                  <TableCell className="min-w-48">
+                    <div className="space-y-1">
+                      <div className={`text-xs font-semibold ${meta.textClass}`}>
+                        {c.enrolledCount}/{c.totalSeats} enrolled · {c.remainingSeats} left
+                      </div>
+                      <ProgressBar
+                        value={c.enrolledCount}
+                        max={c.totalSeats}
+                        tone={meta.tone}
+                      />
+                    </div>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={Pencil}
+                      onClick={() => openEditModal(c)}
+                    >
+                      Edit Seats
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
 
-        <form onSubmit={handleAddCourse} className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
-          <div>
-            <label htmlFor="new-course-code" className="mb-1 block text-xs text-slate-400">
-              Code
-            </label>
-            <input
-              id="new-course-code"
-              name="code"
+      <Modal
+        open={addOpen}
+        title="Add New Course"
+        description="Define a new course offering, semester assignment, and seat cap."
+        onClose={() => !adding && setAddOpen(false)}
+      >
+        <form id="add-course-form" onSubmit={handleAddCourse} noValidate className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              id="modal-add-code"
+              label="Course Code"
               type="text"
               placeholder="CSC499"
               value={newCourse.code}
               onChange={(e) => setNewCourse((p) => ({ ...p, code: e.target.value }))}
-              className="min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              error={addErrors.code}
               required
             />
-          </div>
-          <div className="lg:col-span-2">
-            <label htmlFor="new-course-title" className="mb-1 block text-xs text-slate-400">
-              Course Title
-            </label>
-            <input
-              id="new-course-title"
-              name="title"
+            <Input
+              id="modal-add-dept"
+              label="Department"
               type="text"
-              placeholder="Course Title"
-              value={newCourse.title}
-              onChange={(e) => setNewCourse((p) => ({ ...p, title: e.target.value }))}
-              className="min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="new-course-dept" className="mb-1 block text-xs text-slate-400">
-              Department
-            </label>
-            <input
-              id="new-course-dept"
-              name="department"
-              type="text"
-              placeholder="Department"
+              placeholder="Computing"
               value={newCourse.department}
               onChange={(e) => setNewCourse((p) => ({ ...p, department: e.target.value }))}
-              className="min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              error={addErrors.department}
               required
             />
           </div>
-          <div className="flex gap-2">
-            <div className="w-1/2">
-              <label htmlFor="new-course-sem" className="mb-1 block text-xs text-slate-400">
-                Semester
-              </label>
-              <input
-                id="new-course-sem"
-                name="semester"
-                type="number"
-                min="1"
-                max="8"
-                value={newCourse.semester}
-                onChange={(e) => setNewCourse((p) => ({ ...p, semester: e.target.value }))}
-                className="min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
-                required
-              />
-            </div>
-            <div className="w-1/2">
-              <label htmlFor="new-course-credits" className="mb-1 block text-xs text-slate-400">
-                Credits
-              </label>
-              <input
-                id="new-course-credits"
-                name="creditHours"
-                type="number"
-                min="1"
-                max="6"
-                value={newCourse.creditHours}
-                onChange={(e) => setNewCourse((p) => ({ ...p, creditHours: e.target.value }))}
-                className="min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
-                required
-              />
-            </div>
-          </div>
-          <div>
-            <label htmlFor="new-course-seats" className="mb-1 block text-xs text-slate-400">
-              Total Seats
-            </label>
-            <input
-              id="new-course-seats"
-              name="totalSeats"
+
+          <Input
+            id="modal-add-title"
+            label="Course Title"
+            type="text"
+            placeholder="Distributed Systems"
+            value={newCourse.title}
+            onChange={(e) => setNewCourse((p) => ({ ...p, title: e.target.value }))}
+            error={addErrors.title}
+            required
+          />
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Input
+              id="modal-add-sem"
+              label="Semester"
               type="number"
-              min="0"
+              min="1"
+              max="8"
+              value={newCourse.semester}
+              onChange={(e) => setNewCourse((p) => ({ ...p, semester: e.target.value }))}
+              error={addErrors.semester}
+              required
+            />
+            <Input
+              id="modal-add-credits"
+              label="Credit Hours"
+              type="number"
+              min="1"
+              max="6"
+              value={newCourse.creditHours}
+              onChange={(e) => setNewCourse((p) => ({ ...p, creditHours: e.target.value }))}
+              error={addErrors.creditHours}
+              required
+            />
+            <Input
+              id="modal-add-seats"
+              label="Total Seats"
+              type="number"
+              min="1"
               value={newCourse.totalSeats}
               onChange={(e) => setNewCourse((p) => ({ ...p, totalSeats: e.target.value }))}
-              className="min-h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              error={addErrors.totalSeats}
               required
             />
           </div>
-          <div className="flex items-end">
-            <button
-              type="submit"
+
+          {addServerError ? <Alert variant="error" message={addServerError} /> : null}
+
+          <div className="flex justify-end gap-2.5 border-t border-[#E2E8F0] pt-4">
+            <Button
+              variant="secondary"
               disabled={adding}
-              className="min-h-10 w-full rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => setAddOpen(false)}
             >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" icon={Plus} loading={adding}>
               {adding ? 'Adding...' : 'Add Course'}
-            </button>
+            </Button>
           </div>
         </form>
-      </div>
+      </Modal>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        {courses.length === 0 ? (
-          <EmptyState title="No courses found" description="Create your first course above." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[740px] text-left text-sm">
-              <caption className="sr-only">All courses with seat counts and editing controls</caption>
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                <tr>
-                  <th scope="col" className="py-2 pr-3">Code</th>
-                  <th scope="col" className="py-2 pr-3">Title</th>
-                  <th scope="col" className="py-2 pr-3">Dept</th>
-                  <th scope="col" className="py-2 pr-3">Sem</th>
-                  <th scope="col" className="py-2 pr-3">Credits</th>
-                  <th scope="col" className="py-2 pr-3">Seats (Enrolled / Total)</th>
-                  <th scope="col" className="py-2 pr-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {courses.map((c) => {
-                  const isEditing = editingId === c.id;
-                  const isSaving = savingId === c.id;
-                  return (
-                    <tr key={c.id}>
-                      <td className="py-2.5 pr-3 font-mono whitespace-nowrap text-cyan-300">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            aria-label={`Code for ${c.code}`}
-                            value={editForm.code}
-                            onChange={(e) => setEditForm((p) => ({ ...p, code: e.target.value }))}
-                            className="min-h-9 w-24 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
-                          />
-                        ) : (
-                          c.code
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 text-white">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            aria-label={`Title for ${c.code}`}
-                            value={editForm.title}
-                            onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
-                            className="min-h-9 w-44 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
-                          />
-                        ) : (
-                          c.title
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 text-slate-300">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            aria-label={`Department for ${c.code}`}
-                            value={editForm.department}
-                            onChange={(e) => setEditForm((p) => ({ ...p, department: e.target.value }))}
-                            className="min-h-9 w-28 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
-                          />
-                        ) : (
-                          c.department
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 text-slate-300">
-                        {isEditing ? (
-                          <input
-                            type="number"
-                            aria-label={`Semester for ${c.code}`}
-                            min="1"
-                            max="8"
-                            value={editForm.semester}
-                            onChange={(e) => setEditForm((p) => ({ ...p, semester: e.target.value }))}
-                            className="min-h-9 w-16 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
-                          />
-                        ) : (
-                          c.semester
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 text-slate-300">
-                        {isEditing ? (
-                          <input
-                            type="number"
-                            aria-label={`Credits for ${c.code}`}
-                            min="1"
-                            max="6"
-                            value={editForm.creditHours}
-                            onChange={(e) => setEditForm((p) => ({ ...p, creditHours: e.target.value }))}
-                            className="min-h-9 w-16 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
-                          />
-                        ) : (
-                          c.creditHours
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap text-slate-200">
-                        {isEditing ? (
-                          <div className="flex items-center gap-1.5">
-                            <span>{c.enrolledCount} /</span>
-                            <input
-                              type="number"
-                              aria-label={`Total seats for ${c.code}`}
-                              min="0"
-                              value={editForm.totalSeats}
-                              onChange={(e) => setEditForm((p) => ({ ...p, totalSeats: e.target.value }))}
-                              className="min-h-9 w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
-                            />
-                          </div>
-                        ) : (
-                          <span>
-                            {c.enrolledCount} / {c.totalSeats}{' '}
-                            <span className="text-xs text-slate-400">({c.remainingSeats} left)</span>
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap">
-                        {isEditing ? (
-                          <div className="flex gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isSaving}
-                              onClick={() => saveEdit(c.id)}
-                              className="min-h-9 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50"
-                            >
-                              {isSaving ? 'Saving...' : 'Save'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isSaving}
-                              onClick={() => setEditingId(null)}
-                              className="min-h-9 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => startEdit(c)}
-                            className="min-h-9 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-slate-700"
-                          >
-                            Edit
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      <Modal
+        open={Boolean(editTarget)}
+        title={editTarget ? `Edit Seats — ${editTarget.code}` : 'Edit Course'}
+        description={
+          editTarget
+            ? `Currently ${editTarget.enrolledCount} student(s) enrolled. Increasing seats automatically promotes waitlisted students in queue order.`
+            : ''
+        }
+        onClose={() => !savingEdit && setEditTarget(null)}
+      >
+        <form onSubmit={handleSaveEdit} noValidate className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              id="modal-edit-code"
+              label="Course Code"
+              type="text"
+              value={editForm.code || ''}
+              onChange={(e) => setEditForm((p) => ({ ...p, code: e.target.value }))}
+              error={editErrors.code}
+              required
+            />
+            <Input
+              id="modal-edit-dept"
+              label="Department"
+              type="text"
+              value={editForm.department || ''}
+              onChange={(e) => setEditForm((p) => ({ ...p, department: e.target.value }))}
+              error={editErrors.department}
+              required
+            />
           </div>
-        )}
-      </div>
-    </section>
+
+          <Input
+            id="modal-edit-title"
+            label="Course Title"
+            type="text"
+            value={editForm.title || ''}
+            onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
+            error={editErrors.title}
+            required
+          />
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Input
+              id="modal-edit-sem"
+              label="Semester"
+              type="number"
+              min="1"
+              max="8"
+              value={editForm.semester || ''}
+              onChange={(e) => setEditForm((p) => ({ ...p, semester: e.target.value }))}
+              error={editErrors.semester}
+              required
+            />
+            <Input
+              id="modal-edit-credits"
+              label="Credits"
+              type="number"
+              min="1"
+              max="6"
+              value={editForm.creditHours || ''}
+              onChange={(e) => setEditForm((p) => ({ ...p, creditHours: e.target.value }))}
+              error={editErrors.creditHours}
+              required
+            />
+            <Input
+              id="modal-edit-seats"
+              label="Total Seats"
+              type="number"
+              min={editTarget?.enrolledCount ?? 0}
+              value={editForm.totalSeats ?? ''}
+              onChange={(e) => setEditForm((p) => ({ ...p, totalSeats: e.target.value }))}
+              helperText={editTarget ? `Minimum ${editTarget.enrolledCount} (enrolled)` : undefined}
+              error={editErrors.totalSeats}
+              required
+            />
+          </div>
+
+          {editServerError ? <Alert variant="error" message={editServerError} /> : null}
+
+          <div className="flex justify-end gap-2.5 border-t border-[#E2E8F0] pt-4">
+            <Button
+              variant="secondary"
+              disabled={savingEdit}
+              onClick={() => setEditTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" icon={Save} loading={savingEdit}>
+              {savingEdit ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
   );
 }

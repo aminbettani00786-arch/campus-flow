@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AlertTriangle, BookOpen, CalendarCheck, Receipt, Users } from 'lucide-react';
 import { api } from '../../api/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import PageHeader from '../../components/PageHeader.jsx';
+import { Card, CardDescription, CardHeader, CardTitle } from '../../components/Card.jsx';
+import StatCard from '../../components/StatCard.jsx';
+import ProgressBar from '../../components/ProgressBar.jsx';
+import StatusBadge from '../../components/StatusBadge.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorAlert from '../../components/ErrorAlert.jsx';
 import { CardSkeleton } from '../../components/Skeleton.jsx';
@@ -34,96 +40,124 @@ export default function AdminDashboardPage() {
     return <CardSkeleton count={4} />;
   }
 
+  const nearlyFull = stats?.nearlyFullCourses || [];
+
   return (
-    <section className="space-y-6">
+    <div className="space-y-6">
+      <PageHeader
+        title="Admin Dashboard"
+        description="Real-time overview of student enrollment, tuition clearance, and course seat capacity."
+      />
+
       <ErrorAlert message={error} onRetry={loadStats} />
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <h1 className="text-2xl font-semibold text-white">Admin Dashboard</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          CampusFlow real-time enrollment, fee clearance, and capacity summary.
-        </p>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Link to="/admin/students" className="block rounded-xl transition hover:ring-2 hover:ring-[#12355B]/20">
+          <StatCard
+            icon={Users}
+            tone="navy"
+            label="Total Students"
+            value={stats?.totalStudents ?? 0}
+            hint="View student directory"
+          />
+        </Link>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Link
-            to="/admin/reports"
-            className="min-h-24 rounded-lg border border-slate-800 bg-slate-950/60 p-4 transition hover:border-cyan-500/40"
-          >
-            <div className="text-xs uppercase tracking-wider text-slate-400">Total Students</div>
-            <div className="mt-1 text-2xl font-semibold text-white">{stats?.totalStudents ?? 0}</div>
-          </Link>
+        <Link to="/admin/challans" className="block rounded-xl transition hover:ring-2 hover:ring-[#12355B]/20">
+          <StatCard
+            icon={Receipt}
+            tone="success"
+            label="Challans Paid vs Unpaid"
+            value={
+              <span>
+                <span className="text-[#15803D]">{stats?.challans?.paid ?? 0}</span>
+                <span className="mx-1.5 text-[#94A3B8]">/</span>
+                <span className="text-[#B45309]">{stats?.challans?.unpaid ?? 0}</span>
+              </span>
+            }
+            hint="Review challan ledger"
+          />
+        </Link>
 
-          <Link
-            to="/admin/challans"
-            className="min-h-24 rounded-lg border border-slate-800 bg-slate-950/60 p-4 transition hover:border-cyan-500/40"
-          >
-            <div className="text-xs uppercase tracking-wider text-slate-400">Challans Paid vs Unpaid</div>
-            <div className="mt-1 text-2xl font-semibold text-white">
-              <span className="text-emerald-300">{stats?.challans?.paid ?? 0}</span>
-              <span className="mx-1 text-slate-500">/</span>
-              <span className="text-amber-300">{stats?.challans?.unpaid ?? 0}</span>
-            </div>
-          </Link>
+        <Link to="/admin/reports" className="block rounded-xl transition hover:ring-2 hover:ring-[#12355B]/20">
+          <StatCard
+            icon={CalendarCheck}
+            tone="info"
+            label="Registrations Today"
+            value={stats?.registrationsToday ?? 0}
+            hint="Inspect enrollment reports"
+          />
+        </Link>
 
-          <Link
-            to="/admin/reports"
-            className="min-h-24 rounded-lg border border-slate-800 bg-slate-950/60 p-4 transition hover:border-cyan-500/40"
-          >
-            <div className="text-xs uppercase tracking-wider text-slate-400">Registrations Today</div>
-            <div className="mt-1 text-2xl font-semibold text-cyan-300">{stats?.registrationsToday ?? 0}</div>
-          </Link>
-
-          <Link
-            to="/admin/courses"
-            className="min-h-24 rounded-lg border border-slate-800 bg-slate-950/60 p-4 transition hover:border-cyan-500/40"
-          >
-            <div className="text-xs uppercase tracking-wider text-slate-400">Courses Nearly Full</div>
-            <div className="mt-1 text-2xl font-semibold text-rose-300">
-              {stats?.nearlyFullCourses?.length ?? 0}
-            </div>
-          </Link>
-        </div>
+        <Link to="/admin/courses" className="block rounded-xl transition hover:ring-2 hover:ring-[#12355B]/20">
+          <StatCard
+            icon={AlertTriangle}
+            tone={nearlyFull.length > 0 ? 'warning' : 'navy'}
+            label="Courses Nearly Full"
+            value={nearlyFull.length}
+            hint="Adjust course seat limits"
+          />
+        </Link>
       </div>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <h2 className="text-lg font-medium text-white">Courses Nearly Full</h2>
-        {!stats?.nearlyFullCourses || stats.nearlyFullCourses.length === 0 ? (
-          <div className="mt-4">
-            <EmptyState
-              title="No courses near capacity"
-              description="Courses with 2 or fewer seats left or 80%+ occupancy will appear here."
-            />
-          </div>
+      <Card>
+        <CardHeader
+          className="mb-4"
+          actions={
+            <Link
+              to="/admin/courses"
+              className="text-xs font-semibold text-[#12355B] hover:underline"
+            >
+              Manage all courses →
+            </Link>
+          }
+        >
+          <CardTitle>Courses Nearly Full</CardTitle>
+          <CardDescription>
+            Offerings with 2 or fewer seats remaining or 80%+ seat occupancy.
+          </CardDescription>
+        </CardHeader>
+
+        {nearlyFull.length === 0 ? (
+          <EmptyState
+            icon={BookOpen}
+            title="No courses near capacity"
+            description="Courses with 2 or fewer seats left or 80%+ occupancy will appear here."
+          />
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[500px] text-left text-sm">
-              <caption className="sr-only">Courses approaching seat capacity</caption>
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                <tr>
-                  <th scope="col" className="py-2 pr-4">Code</th>
-                  <th scope="col" className="py-2 pr-4">Course</th>
-                  <th scope="col" className="py-2 pr-4">Enrolled</th>
-                  <th scope="col" className="py-2 pr-4">Remaining</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {stats.nearlyFullCourses.map((c) => (
-                  <tr key={c.id}>
-                    <td className="py-2.5 pr-4 font-mono whitespace-nowrap text-cyan-300">{c.code}</td>
-                    <td className="py-2.5 pr-4 text-white">{c.title}</td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap text-slate-200">
-                      {c.enrolledCount} / {c.totalSeats}
-                    </td>
-                    <td className="py-2.5 pr-4 font-semibold whitespace-nowrap text-amber-300">
-                      {c.remainingSeats} left
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="space-y-3">
+            {nearlyFull.map((c) => {
+              const isFull = c.remainingSeats <= 0;
+              return (
+                <li
+                  key={c.id}
+                  className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-mono text-xs font-bold text-[#12355B]">
+                        {c.code}
+                      </span>
+                      <p className="font-semibold text-[#0F172A]">{c.title}</p>
+                    </div>
+                    <StatusBadge
+                      status={isFull ? 'closed' : 'waitlisted'}
+                      label={isFull ? '0 seats left' : `${c.remainingSeats} of ${c.totalSeats} left`}
+                    />
+                  </div>
+                  <div className="mt-3">
+                    <ProgressBar
+                      value={c.enrolledCount}
+                      max={c.totalSeats}
+                      tone={isFull ? 'danger' : 'warning'}
+                      hint={`${c.enrolledCount} / ${c.totalSeats} enrolled`}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
-      </div>
-    </section>
+      </Card>
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { AlertTriangle, HelpCircle } from 'lucide-react';
 
 export default function ConfirmDialog({
   open,
@@ -40,28 +41,43 @@ export default function ConfirmDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={handleClose}
-      className="m-auto w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+      className="m-auto w-full max-w-md rounded-xl border border-[#E2E8F0] bg-white p-6 text-[#0F172A] shadow-xl"
     >
-      <h1 id={titleId} className="text-lg font-semibold text-white">
-        {title}
-      </h1>
-      <p className="mt-2 text-sm text-slate-300">{message}</p>
-      <form method="dialog" className="mt-6 flex justify-end gap-3">
+      <div className="flex items-start gap-3.5">
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${
+            destructive
+              ? 'border-red-200 bg-red-50 text-[#B91C1C]'
+              : 'border-[#D5E0EC] bg-[#EEF2F7] text-[#12355B]'
+          }`}
+          aria-hidden="true"
+        >
+          {destructive ? <AlertTriangle className="h-5 w-5" /> : <HelpCircle className="h-5 w-5" />}
+        </div>
+        <div className="min-w-0">
+          <h2 id={titleId} className="font-heading text-lg font-semibold text-[#0F172A]">
+            {title}
+          </h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-[#475569]">{message}</p>
+        </div>
+      </div>
+
+      <form method="dialog" className="mt-6 flex justify-end gap-2.5">
         <button
           type="submit"
           value="cancel"
           autoFocus
-          className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-cyan-300"
+          className="min-h-10 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition hover:bg-[#F8FAFC]"
         >
           {cancelLabel}
         </button>
         <button
           type="submit"
           value="confirm"
-          className={`rounded-lg px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-cyan-300 ${
+          className={`min-h-10 rounded-lg px-4 py-2 text-sm font-semibold text-white transition ${
             destructive
-              ? 'bg-rose-500 text-white hover:bg-rose-400'
-              : 'bg-cyan-500 text-slate-950 hover:bg-cyan-400'
+              ? 'bg-[#B91C1C] hover:bg-[#991B1B]'
+              : 'bg-[#12355B] hover:bg-[#0E2A48]'
           }`}
         >
           {confirmLabel}

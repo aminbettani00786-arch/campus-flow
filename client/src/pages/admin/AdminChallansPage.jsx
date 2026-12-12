@@ -1,16 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Receipt } from 'lucide-react';
 import { api } from '../../api/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import PageHeader from '../../components/PageHeader.jsx';
+import Card from '../../components/Card.jsx';
+import Button from '../../components/Button.jsx';
+import { Input, Select } from '../../components/FormFields.jsx';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TablePagination,
+  TableRow,
+} from '../../components/Table.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorAlert from '../../components/ErrorAlert.jsx';
 import { TableSkeleton } from '../../components/Skeleton.jsx';
 import StatusBadge from '../../components/StatusBadge.jsx';
+import { formatDate } from '../../utils/formatDate.js';
+
+const PAGE_SIZE = 10;
 
 export default function AdminChallansPage() {
   const { toast } = useToast();
   const [challans, setChallans] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
@@ -18,11 +36,16 @@ export default function AdminChallansPage() {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [error, setError] = useState('');
 
+  const isSearching = searchQuery.trim().length > 0;
+
   const loadChallans = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const qs = new URLSearchParams({ page: String(page), limit: '10' });
+      const qs = new URLSearchParams({
+        page: isSearching ? '1' : String(page),
+        limit: isSearching ? '100' : String(PAGE_SIZE),
+      });
       if (statusFilter) qs.set('status', statusFilter);
       const data = await api.get(`/api/fees?${qs.toString()}`);
       setChallans(data.challans || []);
@@ -33,7 +56,7 @@ export default function AdminChallansPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter]);
+  }, [page, statusFilter, isSearching]);
 
   useEffect(() => {
     loadChallans();
@@ -55,116 +78,161 @@ export default function AdminChallansPage() {
     }
   }
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredRows = isSearching
+    ? challans.filter((c) => {
+        const hay = `${c.challanNumber} ${c.studentName} ${c.rollNumber}`.toLowerCase();
+        return hay.includes(normalizedQuery);
+      })
+    : challans;
+
+  const displayTotal = isSearching ? filteredRows.length : pagination.total;
+  const displayTotalPages = isSearching
+    ? Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))
+    : Math.max(1, pagination.totalPages);
+  const safePage = Math.min(page, displayTotalPages);
+  const displayRows = isSearching
+    ? filteredRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+    : filteredRows;
+
   return (
-    <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-white">Challan Management ({pagination.total})</h1>
-        <div className="flex items-center gap-2">
-          <label htmlFor="challan-status-filter" className="text-xs text-slate-400">
-            Status:
-          </label>
-          <select
-            id="challan-status-filter"
-            value={statusFilter}
-            onChange={(e) => {
-              setPage(1);
-              setStatusFilter(e.target.value);
-            }}
-            className="min-h-10 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
-          >
-            <option value="">All</option>
-            <option value="generated">Generated (Unpaid)</option>
-            <option value="paid">Paid</option>
-            <option value="rejected">Rejected</option>
-          </select>
+    <div className="space-y-6">
+      <PageHeader
+        title={`Challan Management (${displayTotal})`}
+        description="Filter challans by payment status, search by student or challan number, and mark invalid challans rejected."
+      />
+
+      <Card padding="p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Quick status filters">
+            {[
+              { value: '', label: 'All' },
+              { value: 'generated', label: 'Generated (Unpaid)' },
+              { value: 'paid', label: 'Paid' },
+              { value: 'rejected', label: 'Rejected' },
+            ].map((item) => {
+              const active = statusFilter === item.value;
+              return (
+                <button
+                  key={item.value || 'all'}
+                  type="button"
+                  onClick={() => {
+                    setPage(1);
+                    setStatusFilter(item.value);
+                  }}
+                  className={`min-h-10 rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'border-[#12355B] bg-[#12355B] text-white'
+                      : 'border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <Input
+              id="challan-search"
+              type="search"
+              label="Search Challans"
+              placeholder="Challan #, name, or roll..."
+              value={searchQuery}
+              onChange={(e) => {
+                setPage(1);
+                setSearchQuery(e.target.value);
+              }}
+              className="w-full sm:w-64"
+            />
+            <Select
+              id="challan-status-filter"
+              label="Status"
+              value={statusFilter}
+              onChange={(e) => {
+                setPage(1);
+                setStatusFilter(e.target.value);
+              }}
+              className="w-full sm:w-44"
+            >
+              <option value="">All Statuses</option>
+              <option value="generated">Generated (Unpaid)</option>
+              <option value="paid">Paid</option>
+              <option value="rejected">Rejected</option>
+            </Select>
+          </div>
         </div>
-      </div>
+      </Card>
 
       <ErrorAlert message={error} onRetry={loadChallans} />
 
       {loading ? (
         <TableSkeleton rows={6} />
-      ) : challans.length === 0 ? (
-        <EmptyState
-          title="No challans match this filter"
-          description="Try switching the status filter above to view all challans."
-        />
+      ) : displayRows.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={Receipt}
+            title="No challans match your criteria"
+            description="Try clearing the search query or switching the status filter above."
+          />
+        </Card>
       ) : (
-        <>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <caption className="sr-only">Student fee challans</caption>
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                <tr>
-                  <th scope="col" className="py-2 pr-4">Challan #</th>
-                  <th scope="col" className="py-2 pr-4">Student</th>
-                  <th scope="col" className="py-2 pr-4">Amount</th>
-                  <th scope="col" className="py-2 pr-4">Due Date</th>
-                  <th scope="col" className="py-2 pr-4">Status</th>
-                  <th scope="col" className="py-2 pr-4">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {challans.map((c) => (
-                  <tr key={c.id}>
-                    <td className="py-2.5 pr-4 font-mono whitespace-nowrap text-cyan-300">{c.challanNumber}</td>
-                    <td className="py-2.5 pr-4 text-white">
-                      {c.studentName} <span className="text-xs text-slate-400">({c.rollNumber})</span>
-                    </td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap text-slate-200">
-                      PKR {Number(c.amount).toLocaleString()}
-                    </td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap text-slate-300">{c.dueDate}</td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap">
-                      <StatusBadge
-                        variant={
-                          c.status === 'paid' ? 'success' : c.status === 'rejected' ? 'danger' : 'warning'
-                        }
-                        label={c.status}
-                      />
-                    </td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap">
-                      {c.status !== 'rejected' && (
-                        <button
-                          type="button"
-                          disabled={rejectingId === c.id}
-                          onClick={() => setRejectTarget(c)}
-                          className="min-h-9 rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/30 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {rejectingId === c.id ? 'Rejecting...' : 'Reject'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <Card padding="p-0 overflow-hidden">
+          <Table className="rounded-none border-0 shadow-none">
+            <TableHead>
+              <tr>
+                <TableHeaderCell>Challan #</TableHeaderCell>
+                <TableHeaderCell>Student</TableHeaderCell>
+                <TableHeaderCell>Amount</TableHeaderCell>
+                <TableHeaderCell>Due Date</TableHeaderCell>
+                <TableHeaderCell>Status</TableHeaderCell>
+                <TableHeaderCell>Action</TableHeaderCell>
+              </tr>
+            </TableHead>
+            <TableBody>
+              {displayRows.map((c) => (
+                <TableRow key={c.id}>
+                  <TableCell className="font-mono font-semibold whitespace-nowrap text-[#12355B]">
+                    {c.challanNumber}
+                  </TableCell>
+                  <TableCell>
+                    <span className="font-medium text-[#0F172A]">{c.studentName}</span>{' '}
+                    <span className="text-xs text-[#475569]">({c.rollNumber})</span>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap font-medium">
+                    PKR {Number(c.amount).toLocaleString()}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-[#475569]">
+                    {formatDate(c.dueDate)}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <StatusBadge status={c.status} label={c.status} />
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {c.status !== 'rejected' && (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        loading={rejectingId === c.id}
+                        onClick={() => setRejectTarget(c)}
+                      >
+                        {rejectingId === c.id ? 'Rejecting...' : 'Reject'}
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-400">
-            <span>
-              Page {pagination.page} of {pagination.totalPages}
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-                className="min-h-10 rounded-lg border border-slate-700 px-3.5 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= pagination.totalPages}
-                onClick={() => setPage((p) => p + 1)}
-                className="min-h-10 rounded-lg border border-slate-700 px-3.5 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        </>
+          <TablePagination
+            page={safePage}
+            totalPages={displayTotalPages}
+            total={displayTotal}
+            label="challans"
+            onPageChange={setPage}
+          />
+        </Card>
       )}
 
       <ConfirmDialog
@@ -180,6 +248,6 @@ export default function AdminChallansPage() {
         onConfirm={confirmReject}
         onCancel={() => setRejectTarget(null)}
       />
-    </section>
+    </div>
   );
 }
