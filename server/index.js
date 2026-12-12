@@ -9,6 +9,9 @@ import feesRoutes from './routes/fees.js';
 import coursesRoutes from './routes/courses.js';
 import registrationsRoutes from './routes/registrations.js';
 import notificationsRoutes from './routes/notifications.js';
+import adminRoutes from './routes/admin.js';
+import examsRoutes from './routes/exams.js';
+import resultsRoutes from './routes/results.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,23 +66,9 @@ app.use('/api/fees', feesRoutes);
 app.use('/api/courses', coursesRoutes);
 app.use('/api/registrations', registrationsRoutes);
 app.use('/api/notifications', notificationsRoutes);
-
-app.get('/api/exams', (_req, res) => {
-  const exams = db
-    .prepare(
-      `SELECT e.id, e.course, c.code AS courseCode, c.title AS courseTitle,
-              e.title, e.type, e.date, e.startTime, e.durationMinutes,
-              e.room, e.totalMarks, e.opensAt, e.closesAt,
-              e.isDateSheetPublished, e.isResultPublished, e.isRevised,
-              (SELECT COUNT(*) FROM examQuestions q WHERE q.exam = e.id) AS questionCount
-       FROM exams e
-       JOIN courses c ON c.id = e.course
-       WHERE e.isDateSheetPublished = 1
-       ORDER BY e.date, e.startTime`
-    )
-    .all();
-  res.json(exams);
-});
+app.use('/api/admin', adminRoutes);
+app.use('/api/exams', examsRoutes);
+app.use('/api/results', resultsRoutes);
 
 app.get('/api/overview', (_req, res) => {
   const windows = db.prepare('SELECT * FROM registrationWindows ORDER BY id DESC').all();

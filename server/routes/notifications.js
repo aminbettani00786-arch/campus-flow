@@ -7,9 +7,10 @@ const router = Router();
 router.get('/', authenticate, (req, res) => {
   const notifications = db
     .prepare(
-      'SELECT id, user, message, createdAt, isRead FROM notifications WHERE user = ? ORDER BY createdAt DESC, id DESC'
+      'SELECT id, message, createdAt, isRead FROM notifications WHERE user = ? ORDER BY createdAt DESC, id DESC'
     )
-    .all(req.user.id);
+    .all(req.user.id)
+    .map((n) => ({ ...n, isRead: Boolean(n.isRead) }));
 
   res.json({ notifications });
 });

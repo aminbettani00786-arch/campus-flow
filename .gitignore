@@ -23,3 +23,5 @@ npm-debug.log*
 
 # Empty nested clone directory
 campus-flow/
+UniversityChaos_Dataset 2/
+.DS_Store
