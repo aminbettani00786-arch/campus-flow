@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CalendarClock, ClipboardCheck, Printer, Shield } from 'lucide-react';
 import { api } from '../../api/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -39,7 +39,21 @@ function getExamWindowState(opensAt, closesAt) {
 export default function ExamsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState('datesheet');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'online' ? 'online' : 'datesheet';
+  const [activeTab, setActiveTab] = useState(initialTab);
+
+  useEffect(() => {
+    const paramTab = searchParams.get('tab');
+    if (paramTab === 'online' || paramTab === 'datesheet') {
+      setActiveTab(paramTab);
+    }
+  }, [searchParams]);
+
+  function selectTab(nextTab) {
+    setActiveTab(nextTab);
+    setSearchParams(nextTab === 'online' ? { tab: 'online' } : {}, { replace: true });
+  }
   const [datesheet, setDatesheet] = useState(null);
   const [onlineExams, setOnlineExams] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -98,7 +112,7 @@ export default function ExamsPage() {
           type="button"
           role="tab"
           aria-selected={activeTab === 'datesheet'}
-          onClick={() => setActiveTab('datesheet')}
+          onClick={() => selectTab('datesheet')}
           className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-5 py-2.5 text-sm font-semibold transition ${
             activeTab === 'datesheet'
               ? 'border-[#12355B] text-[#12355B]'
@@ -113,7 +127,7 @@ export default function ExamsPage() {
           type="button"
           role="tab"
           aria-selected={activeTab === 'online'}
-          onClick={() => setActiveTab('online')}
+          onClick={() => selectTab('online')}
           className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-5 py-2.5 text-sm font-semibold transition ${
             activeTab === 'online'
               ? 'border-[#12355B] text-[#12355B]'
