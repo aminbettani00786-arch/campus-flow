@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'portal.db');
+const defaultDbPath = process.env.VERCEL ? '/tmp/portal.db' : path.join(__dirname, 'portal.db');
+const DB_PATH = process.env.DB_PATH || defaultDbPath;
 
 export const db = new Database(DB_PATH);
 
