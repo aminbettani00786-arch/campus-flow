@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import db from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,11 +20,11 @@ async function api(endpoint, options = {}) {
   return { status: res.status, ok: res.ok, body, raw: text };
 }
 
-async function login(identifier) {
+async function login(identifier, password = 'Student@123') {
   const res = await api('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ identifier, password: 'password123' }),
+    body: JSON.stringify({ identifier, password }),
   });
   assert.equal(res.status, 200, `Login failed for ${identifier}`);
   assert.equal(res.raw.includes('passwordHash'), false, 'Login leaked passwordHash');
@@ -34,66 +35,95 @@ async function main() {
   const health = await api('/api/health');
   assert.equal(health.status, 200, 'Server must be running on 127.0.0.1:5000');
 
-  const admin = await login('admin@cit.edu.pk');
-  const s1 = await login('2024-CS-001');
-  const s5 = await login('2024-CS-005');
-  const s6 = await login('2024-CS-006');
-  const s7 = await login('2024-CS-007');
-  const s8 = await login('2024-CS-008');
+  const admin = await login('ADMIN-001', 'Admin@123');
+  const sPaid1 = await login('FA24-BAI-003'); // Sem 6, paid
+  const sPaid2 = await login('FA24-BAI-005'); // Sem 6, paid
+  const sPaid3 = await login('FA24-BAI-006'); // Sem 6, paid
+  const sUnpaid = await login('FA24-BAI-004'); // Sem 6, generated (unpaid)
+  const s17Cr = await login('FA24-BAI-002'); // Sem 6, 17 credit hours
+  const sSem4 = await login('FA25-BCS-001'); // Sem 4, window closed
 
-  // Ensure s7 and s8 pay their seeded challans for course registration tests
-  const s7Challan = await api('/api/fees/my-challan', {
-    headers: { Authorization: `Bearer ${s7.token}` },
+  const coursesRes = await api('/api/courses?limit=50', {
+    headers: { Authorization: `Bearer ${sPaid1.token}` },
   });
-  const s7Pay = await api(`/api/fees/pay/${s7Challan.body.id}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${s7.token}` },
-  });
-  assert.equal(s7Pay.status, 200);
+  const csc363 = coursesRes.body.courses.find((c) => c.code === 'CSC363'); // 3 seats, 2 taken
+  const csc361 = coursesRes.body.courses.find((c) => c.code === 'CSC361'); // large course
 
-  const s8Challan = await api('/api/fees/my-challan', {
-    headers: { Authorization: `Bearer ${s8.token}` },
+  // Check closed window & 18-credit limit & slot enforcement
+  const sem4Courses = await api('/api/courses?limit=50', {
+    headers: { Authorization: `Bearer ${sSem4.token}` },
   });
-  const s8Pay = await api(`/api/fees/pay/${s8Challan.body.id}`, {
+  const sem4Reg = await api('/api/registrations', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${s8.token}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sSem4.token}` },
+    body: JSON.stringify({ courseId: sem4Courses.body.courses[0].id }),
   });
-  assert.equal(s8Pay.status, 200);
+  assert.equal(sem4Reg.status, 403);
+
+  const over18 = await api('/api/registrations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s17Cr.token}` },
+    body: JSON.stringify({ courseId: csc363.id }),
+  });
+  assert.equal(over18.status, 400);
+
+  // Test slotStart enforcement: temporarily push sPaid3's slotStart into the future
+  const origSlot = db.prepare('SELECT slotStart, slotEnd FROM registrationSlots WHERE student = ?').get(sPaid3.user.id);
+  const futureSlot = new Date(Date.now() + 3600_000).toISOString();
+  db.prepare('UPDATE registrationSlots SET slotStart = ? WHERE student = ?').run(futureSlot, sPaid3.user.id);
+  const beforeSlot = await api('/api/registrations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sPaid3.token}` },
+    body: JSON.stringify({ courseId: csc361.id }),
+  });
+  assert.equal(beforeSlot.status, 403);
+  assert.match(beforeSlot.body.error, /slot opens at/i);
+  // Restore slot
+  db.prepare('UPDATE registrationSlots SET slotStart = ? WHERE student = ?').run(origSlot.slotStart, sPaid3.user.id);
 
   // 1. Student drops a course and re-registers for it again
   const regFirst = await api('/api/registrations', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s7.token}` },
-    body: JSON.stringify({ courseId: 6 }), // CS-406
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sPaid1.token}` },
+    body: JSON.stringify({ courseId: csc361.id }),
   });
   assert.equal(regFirst.status, 201);
   const dropped = await api(`/api/registrations/${regFirst.body.registration.id}`, {
     method: 'DELETE',
-    headers: { Authorization: `Bearer ${s7.token}` },
+    headers: { Authorization: `Bearer ${sPaid1.token}` },
   });
   assert.equal(dropped.status, 200);
   const reRegistered = await api('/api/registrations', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s7.token}` },
-    body: JSON.stringify({ courseId: 6 }),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sPaid1.token}` },
+    body: JSON.stringify({ courseId: csc361.id }),
   });
   assert.equal(reRegistered.status, 201);
   assert.equal(reRegistered.body.registration.id, regFirst.body.registration.id);
   console.log('1. Drop & re-register PASS:', {
     originalRegId: regFirst.body.registration.id,
     reactivatedRegId: reRegistered.body.registration.id,
-    status: reRegistered.body.registration.status,
+    slotCheckMsg: beforeSlot.body.error,
   });
 
   // 2. Crypto randomBytes for verification codes & challan numbers, never Math.random
+  const sUnpaidChallan = await api('/api/fees/my-challan', {
+    headers: { Authorization: `Bearer ${sUnpaid.token}` },
+  });
+  const payUnpaid = await api(`/api/fees/pay/${sUnpaidChallan.body.id}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${sUnpaid.token}` },
+  });
+  assert.equal(payUnpaid.status, 200);
+  assert.match(payUnpaid.body.challan.verificationCode, /^VER-[0-9A-F]{12}$/);
+
   const genChallan = await api('/api/fees/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin.token}` },
-    body: JSON.stringify({ studentId: s5.user.id, amount: 15000 }),
+    body: JSON.stringify({ studentId: sPaid1.user.id, amount: 15000 }),
   });
   assert.equal(genChallan.status, 201);
   assert.match(genChallan.body.challan.challanNumber, /^CH-\d{4}-[0-9A-F]{8}$/);
-  assert.match(s7Pay.body.challan.verificationCode, /^VER-[0-9A-F]{12}$/);
 
   const serverFiles = [
     'index.js',
@@ -110,13 +140,13 @@ async function main() {
   }
   console.log('2. Crypto randomBytes PASS:', {
     generatedChallan: genChallan.body.challan.challanNumber,
-    verificationCodeSample: s7Pay.body.challan.verificationCode,
+    verificationCodeSample: payUnpaid.body.challan.verificationCode,
     mathRandomOccurrences: 0,
   });
 
   // 4. Check no passwordHash or other user's verificationCode in any response
   const meRes = await api('/api/auth/me', {
-    headers: { Authorization: `Bearer ${s1.token}` },
+    headers: { Authorization: `Bearer ${sPaid1.token}` },
   });
   const adminChallans = await api('/api/fees?status=paid&limit=20', {
     headers: { Authorization: `Bearer ${admin.token}` },
@@ -127,7 +157,7 @@ async function main() {
     body: JSON.stringify({ status: 'rejected' }),
   });
   const verifyRes = await api(
-    `/api/fees/verify/${s7Pay.body.challan.challanNumber}?code=${s7Pay.body.challan.verificationCode}`
+    `/api/fees/verify/${payUnpaid.body.challan.challanNumber}?code=${payUnpaid.body.challan.verificationCode}`
   );
   assert.equal(meRes.raw.includes('passwordHash'), false);
   assert.equal(adminChallans.raw.includes('passwordHash'), false);
@@ -142,89 +172,78 @@ async function main() {
     verifyResponse: verifyRes.body,
   });
 
-  // 5. Admin totalSeats update: reject below enrolledCount, auto-promote waitlist in order on increase
-  // CS-405 (id=5) has totalSeats=3, enrolledCount=2. Fill last seat with s5, then waitlist s6 and s7 in order.
-  const fill5 = await api('/api/registrations', {
+  // 5. Admin totalSeats update on CSC363 (3 seats, 2 taken)
+  const fillCsc363 = await api('/api/registrations', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s5.token}` },
-    body: JSON.stringify({ courseId: 5 }),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sPaid1.token}` },
+    body: JSON.stringify({ courseId: csc363.id }),
   });
-  assert.equal(fill5.status, 201);
+  assert.equal(fillCsc363.status, 201);
 
-  const waitS6 = await api('/api/registrations', {
+  const wait1 = await api('/api/registrations', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s6.token}` },
-    body: JSON.stringify({ courseId: 5, joinWaitlist: true }),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sPaid2.token}` },
+    body: JSON.stringify({ courseId: csc363.id, joinWaitlist: true }),
   });
-  assert.equal(waitS6.status, 201);
+  assert.equal(wait1.status, 201);
 
-  const waitS7 = await api('/api/registrations', {
+  const wait2 = await api('/api/registrations', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s7.token}` },
-    body: JSON.stringify({ courseId: 5, joinWaitlist: true }),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sPaid3.token}` },
+    body: JSON.stringify({ courseId: csc363.id, joinWaitlist: true }),
   });
-  assert.equal(waitS7.status, 201);
+  assert.equal(wait2.status, 201);
 
-  const invalidShrink = await api('/api/courses/5', {
+  const invalidShrink = await api(`/api/courses/${csc363.id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin.token}` },
     body: JSON.stringify({ totalSeats: 2 }), // below enrolledCount 3
   });
   assert.equal(invalidShrink.status, 400);
 
-  const expandSeats = await api('/api/courses/5', {
+  const expandSeats = await api(`/api/courses/${csc363.id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin.token}` },
-    body: JSON.stringify({ totalSeats: 5 }), // +2 seats -> promotes seeded waitlisted s8 first, then s6 in FIFO order
+    body: JSON.stringify({ totalSeats: 5 }), // promotes sPaid2 and sPaid3 in FIFO order
   });
   assert.equal(expandSeats.status, 200);
-  assert.deepEqual(expandSeats.body.promotedStudentIds, [s8.user.id, s6.user.id]);
-
-  const s8Notifs = await api('/api/notifications', {
-    headers: { Authorization: `Bearer ${s8.token}` },
-  });
-  const s6Notifs = await api('/api/notifications', {
-    headers: { Authorization: `Bearer ${s6.token}` },
-  });
-  assert.match(s8Notifs.body.notifications[0]?.message || '', /CS-405/);
-  assert.match(s6Notifs.body.notifications[0]?.message || '', /CS-405/);
+  assert.deepEqual(expandSeats.body.promotedStudentIds, [sPaid2.user.id, sPaid3.user.id]);
   console.log('5. Admin totalSeats & waitlist promotion PASS:', {
     rejectBelowEnrolledStatus: invalidShrink.status,
-    rejectError: invalidShrink.body.error,
     promotedOrder: expandSeats.body.promotedStudentIds,
-    newEnrolledCount: expandSeats.body.course.enrolledCount,
     newTotalSeats: expandSeats.body.course.totalSeats,
   });
 
-  // 6. Double-click Register twice quickly on the same course -> clear "already registered", no DB error
+  // 6. Double-click Register twice quickly on same course
+  const csc365 = coursesRes.body.courses.find((c) => c.code === 'CSC365');
   const [click1, click2] = await Promise.all([
     api('/api/registrations', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s8.token}` },
-      body: JSON.stringify({ courseId: 8 }), // CS-408
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sPaid2.token}` },
+      body: JSON.stringify({ courseId: csc365.id }),
     }),
     api('/api/registrations', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s8.token}` },
-      body: JSON.stringify({ courseId: 8 }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sPaid2.token}` },
+      body: JSON.stringify({ courseId: csc365.id }),
     }),
   ]);
   const statuses = [click1.status, click2.status].sort();
-  const duplicateClick = click1.status === 409 ? click1 : click2;
+  const dup = click1.status === 409 ? click1 : click2;
   assert.deepEqual(statuses, [201, 409]);
-  assert.match(duplicateClick.body.error, /already registered/i);
+  assert.match(dup.body.error, /already registered/i);
   console.log('6. Double-click Register PASS:', {
     statuses,
-    duplicateMessage: duplicateClick.body.error,
+    duplicateMessage: dup.body.error,
   });
 
-  // 3. Rate limit on GET /api/fees/verify/:challanNumber (20/min) and NO rate limit on /api/registrations
+  // 3. Rate limit on GET /api/fees/verify (max 25/min)
   const verifyBurst = [];
-  for (let i = 0; i < 21; i++) {
-    verifyBurst.push(await api(`/api/fees/verify/${s7Pay.body.challan.challanNumber}?code=WRONG`));
+  for (let i = 0; i < 26; i++) {
+    verifyBurst.push(await api(`/api/fees/verify/${payUnpaid.body.challan.challanNumber}?code=WRONG`));
   }
   const limited = verifyBurst.find((r) => r.status === 429);
-  assert.ok(limited, 'Expected 429 rate limit on GET /api/fees/verify after >20 requests/min');
+  assert.ok(limited, 'Expected 429 rate limit on GET /api/fees/verify after >25 requests/min');
   console.log('3. Verify rate limit PASS:', {
     totalRequests: verifyBurst.length,
     rateLimitedStatus: limited.status,

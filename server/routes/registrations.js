@@ -23,10 +23,16 @@ router.get('/my', authenticate, requireRole('student'), (req, res) => {
     .filter((r) => r.status === 'registered')
     .reduce((sum, r) => sum + r.creditHours, 0);
 
+  const slot =
+    db
+      .prepare('SELECT semester, slotStart, slotEnd FROM registrationSlots WHERE student = ?')
+      .get(req.user.id) || null;
+
   return res.json({
     registrations,
     totalCreditHours,
     maxCreditHours: MAX_CREDIT_HOURS,
+    slot,
   });
 });
 
@@ -48,20 +54,39 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
     }
 
     // 1. Check registration window is open for student's semester
-    const nowIso = new Date().toISOString();
-    const openWindow = db
+    const nowMs = Date.now();
+    const windows = db
       .prepare(
         `SELECT id, semester, startTime, endTime
          FROM registrationWindows
-         WHERE semester = ? AND isOpen = 1 AND startTime <= ? AND endTime >= ?
-         LIMIT 1`
+         WHERE semester = ? AND isOpen = 1`
       )
-      .get(student.semester, nowIso, nowIso);
+      .all(student.semester);
+
+    const openWindow = windows.find(
+      (w) => Date.parse(w.startTime) <= nowMs && Date.parse(w.endTime) >= nowMs
+    );
 
     if (!openWindow) {
       return {
         status: 403,
         body: { error: `Registration window is closed for semester ${student.semester}.` },
+      };
+    }
+
+    // 1b. Enforce student's registration slot (cannot register before slotStart)
+    const slot = db
+      .prepare('SELECT slotStart, slotEnd FROM registrationSlots WHERE student = ?')
+      .get(student.id);
+
+    if (slot && nowMs < Date.parse(slot.slotStart)) {
+      return {
+        status: 403,
+        body: {
+          error: `Registration blocked: your registration slot opens at ${slot.slotStart}.`,
+          slotStart: slot.slotStart,
+          slotEnd: slot.slotEnd,
+        },
       };
     }
 

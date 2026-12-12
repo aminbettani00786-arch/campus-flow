@@ -41,7 +41,9 @@ router.post('/login', loginLimiter, (req, res) => {
     role: user.role,
     semester: user.semester,
     department: user.department,
+    program: user.program,
     isDefaulter: Boolean(user.isDefaulter),
+    feeDefaulter: Boolean(user.isDefaulter),
   };
 
   const token = jwt.sign(payload, getJwtSecret(), { expiresIn: '12h' });
@@ -51,7 +53,7 @@ router.post('/login', loginLimiter, (req, res) => {
 router.get('/me', authenticate, (req, res) => {
   const user = db
     .prepare(
-      'SELECT id, name, rollNumber, email, role, semester, department, isDefaulter FROM users WHERE id = ?'
+      'SELECT id, name, rollNumber, email, role, semester, department, program, isDefaulter FROM users WHERE id = ?'
     )
     .get(req.user.id);
 
@@ -59,9 +61,18 @@ router.get('/me', authenticate, (req, res) => {
     return res.status(404).json({ error: 'User account not found.' });
   }
 
+  const slot =
+    user.role === 'student'
+      ? db
+          .prepare('SELECT semester, slotStart, slotEnd FROM registrationSlots WHERE student = ?')
+          .get(user.id) || null
+      : null;
+
   return res.json({
     ...user,
     isDefaulter: Boolean(user.isDefaulter),
+    feeDefaulter: Boolean(user.isDefaulter),
+    registrationSlot: slot,
   });
 });
 

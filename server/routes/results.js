@@ -1,15 +1,52 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
-import { calculateGradeInfo } from '../services/grading.js';
+import { GRADING_SCALE, calculateGradeInfo } from '../services/grading.js';
 
 const router = Router();
 
+// Public/authenticated access to official grading scale
+router.get('/scale', (_req, res) => {
+  res.json({ gradingScale: GRADING_SCALE });
+});
+
 router.use(authenticate, requireRole('student'));
 
-// Student's own published results only
+// Student's own published results (historical + new published exam results)
 router.get('/my', (req, res) => {
-  const rows = db
+  const historyRows = db
+    .prepare(
+      `SELECT h.id, h.semester, h.courseCode, cc.title AS courseTitle, h.creditHours,
+              h.marks, h.totalMarks
+       FROM resultsHistory h
+       LEFT JOIN courseCatalog cc ON cc.courseCode = h.courseCode
+       WHERE h.student = ? AND h.isPublished = 1
+       ORDER BY h.semester ASC, h.courseCode ASC, h.id ASC`
+    )
+    .all(req.user.id);
+
+  const historyResults = historyRows.map((row) => {
+    const { percentage, grade, gradePoints } = calculateGradeInfo(row.marks, row.totalMarks);
+    return {
+      id: `hist-${row.id}`,
+      source: 'history',
+      examId: null,
+      examTitle: 'Historical Course Result',
+      examType: 'final',
+      courseCode: row.courseCode,
+      courseTitle: row.courseTitle || row.courseCode,
+      creditHours: row.creditHours,
+      semester: row.semester,
+      marks: row.marks,
+      totalMarks: row.totalMarks,
+      percentage,
+      grade,
+      gradePoints,
+      publishedAt: null,
+    };
+  });
+
+  const examRows = db
     .prepare(
       `SELECT r.id, r.exam AS examId, e.title AS examTitle, e.type AS examType,
               c.code AS courseCode, c.title AS courseTitle, c.creditHours,
@@ -22,10 +59,11 @@ router.get('/my', (req, res) => {
     )
     .all(req.user.id);
 
-  const results = rows.map((row) => {
+  const examResults = examRows.map((row) => {
     const { percentage, grade, gradePoints } = calculateGradeInfo(row.marks, row.totalMarks);
     return {
       id: row.id,
+      source: 'exam',
       examId: row.examId,
       examTitle: row.examTitle,
       examType: row.examType,
@@ -42,12 +80,24 @@ router.get('/my', (req, res) => {
     };
   });
 
-  return res.json({ results });
+  return res.json({
+    results: [...historyResults, ...examResults],
+    gradingScale: GRADING_SCALE,
+  });
 });
 
 // Semester GPA and cumulative CGPA weighted by credit hours, computed dynamically on read
 router.get('/cgpa', (req, res) => {
-  const rows = db
+  const historyRows = db
+    .prepare(
+      `SELECT h.semester, h.courseCode, h.creditHours, h.marks, h.totalMarks
+       FROM resultsHistory h
+       WHERE h.student = ? AND h.isPublished = 1
+       ORDER BY h.semester ASC, h.courseCode ASC`
+    )
+    .all(req.user.id);
+
+  const examRows = db
     .prepare(
       `SELECT r.semester, e.course AS courseId, c.code AS courseCode, c.creditHours,
               r.marks, e.totalMarks
@@ -59,11 +109,11 @@ router.get('/cgpa', (req, res) => {
     )
     .all(req.user.id);
 
-  // Aggregate per (semester, courseId) so multiple exams in one course combine cleanly
-  const byCourseSem = new Map();
-  for (const row of rows) {
-    const key = `${row.semester}:${row.courseId}`;
-    const existing = byCourseSem.get(key) || {
+  // Aggregate new exam results per (semester, courseCode)
+  const examByCourseSem = new Map();
+  for (const row of examRows) {
+    const key = `${row.semester}:${row.courseCode}`;
+    const existing = examByCourseSem.get(key) || {
       semester: row.semester,
       courseCode: row.courseCode,
       creditHours: row.creditHours,
@@ -72,14 +122,25 @@ router.get('/cgpa', (req, res) => {
     };
     existing.marks += Number(row.marks);
     existing.totalMarks += Number(row.totalMarks);
-    byCourseSem.set(key, existing);
+    examByCourseSem.set(key, existing);
   }
+
+  const allEntries = [
+    ...historyRows.map((h) => ({
+      semester: h.semester,
+      courseCode: h.courseCode,
+      creditHours: h.creditHours,
+      marks: h.marks,
+      totalMarks: h.totalMarks,
+    })),
+    ...examByCourseSem.values(),
+  ];
 
   const bySemester = new Map();
   let totalQualityPoints = 0;
   let totalCredits = 0;
 
-  for (const entry of byCourseSem.values()) {
+  for (const entry of allEntries) {
     const { grade, gradePoints, percentage } = calculateGradeInfo(entry.marks, entry.totalMarks);
     const qualityPoints = gradePoints * entry.creditHours;
 
@@ -117,6 +178,7 @@ router.get('/cgpa', (req, res) => {
     cgpa,
     totalCredits,
     semesters,
+    gradingScale: GRADING_SCALE,
   });
 });
 

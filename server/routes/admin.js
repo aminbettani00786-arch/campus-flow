@@ -42,8 +42,8 @@ function validateExamPayload(body, existing = null) {
   if (!title) {
     return { error: 'Exam title is required.' };
   }
-  if (!['midterm', 'final'].includes(type)) {
-    return { error: "Exam type must be 'midterm' or 'final'." };
+  if (!['midterm', 'final', 'quiz'].includes(type)) {
+    return { error: "Exam type must be 'midterm', 'final', or 'quiz'." };
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
     return { error: 'Date must be in YYYY-MM-DD format.' };
@@ -280,11 +280,13 @@ router.patch('/datesheet/publish', (req, res) => {
             .prepare(
               `SELECT e.* FROM exams e
                JOIN courses c ON c.id = e.course
-               WHERE c.semester = ?
+               WHERE c.semester = ? AND e.opensAt IS NULL
                ORDER BY e.date ASC, e.startTime ASC`
             )
             .all(semesterFilter)
-        : db.prepare('SELECT * FROM exams ORDER BY date ASC, startTime ASC').all();
+        : db
+            .prepare('SELECT * FROM exams WHERE opensAt IS NULL ORDER BY date ASC, startTime ASC')
+            .all();
 
     if (exams.length === 0) {
       return { status: 404, body: { error: 'No exams found to publish.' } };
@@ -941,14 +943,18 @@ router.get('/students', (req, res) => {
 
   const students = db
     .prepare(
-      `SELECT id, name, rollNumber, email, semester, department, isDefaulter
+      `SELECT id, name, rollNumber, email, semester, department, program, isDefaulter
        FROM users
        ${whereClause}
        ORDER BY rollNumber ASC
        LIMIT ? OFFSET ?`
     )
     .all(...params, limit, offset)
-    .map((s) => ({ ...s, isDefaulter: Boolean(s.isDefaulter) }));
+    .map((s) => ({
+      ...s,
+      isDefaulter: Boolean(s.isDefaulter),
+      feeDefaulter: Boolean(s.isDefaulter),
+    }));
 
   return res.json({
     students,

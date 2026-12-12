@@ -8,7 +8,7 @@ const router = Router();
 
 const verifyLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 20,
+  max: 25,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -117,7 +117,7 @@ router.get('/verify/:challanNumber', verifyLimiter, (req, res) => {
     .get(challanNumber);
 
   if (!challan) {
-    return res.json({ genuine: false, status: 'invalid' });
+    return res.json({ genuine: false, status: 'not_found' });
   }
 
   if (challan.status === 'paid') {
@@ -132,6 +132,10 @@ router.get('/verify/:challanNumber', verifyLimiter, (req, res) => {
       return res.json({ genuine: true, status: 'unpaid' });
     }
     return res.json({ genuine: false, status: 'invalid' });
+  }
+
+  if (challan.status === 'rejected') {
+    return res.json({ genuine: false, status: 'rejected' });
   }
 
   return res.json({ genuine: false, status: 'invalid' });

@@ -11,10 +11,40 @@ export const db = new Database(DB_PATH);
 
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
+
+function migrateLegacySchemaIfNeeded(database) {
+  const examsTable = database
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'exams'")
+    .get();
+
+  if (examsTable && !examsTable.sql.includes("'quiz'")) {
+    // Rebuild database tables cleanly if migrating from older pre-dataset schema
+    database.pragma('foreign_keys = OFF');
+    database.exec(`
+      DROP TABLE IF EXISTS notifications;
+      DROP TABLE IF EXISTS examAttempts;
+      DROP TABLE IF EXISTS examQuestions;
+      DROP TABLE IF EXISTS results;
+      DROP TABLE IF EXISTS resultsHistory;
+      DROP TABLE IF EXISTS exams;
+      DROP TABLE IF EXISTS challans;
+      DROP TABLE IF EXISTS registrations;
+      DROP TABLE IF EXISTS registrationSlots;
+      DROP TABLE IF EXISTS registrationWindows;
+      DROP TABLE IF EXISTS courseCatalog;
+      DROP TABLE IF EXISTS courses;
+      DROP TABLE IF EXISTS users;
+    `);
+    database.pragma('foreign_keys = ON');
+  }
+}
 
 export function initSchema(database = db) {
   database.pragma('journal_mode = WAL');
   database.pragma('foreign_keys = ON');
+
+  migrateLegacySchemaIfNeeded(database);
 
   database.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -26,6 +56,7 @@ export function initSchema(database = db) {
       role TEXT NOT NULL CHECK (role IN ('student', 'admin', 'teacher')),
       semester INTEGER,
       department TEXT,
+      program TEXT,
       isDefaulter INTEGER NOT NULL DEFAULT 0 CHECK (isDefaulter IN (0, 1))
     );
 
@@ -40,12 +71,31 @@ export function initSchema(database = db) {
       enrolledCount INTEGER NOT NULL DEFAULT 0 CHECK (enrolledCount >= 0)
     );
 
+    CREATE TABLE IF NOT EXISTS courseCatalog (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      courseCode TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      creditHours INTEGER NOT NULL CHECK (creditHours > 0),
+      semester INTEGER NOT NULL,
+      offeredThisTerm INTEGER NOT NULL DEFAULT 0 CHECK (offeredThisTerm IN (0, 1))
+    );
+
     CREATE TABLE IF NOT EXISTS registrationWindows (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       semester INTEGER NOT NULL,
       startTime TEXT NOT NULL,
       endTime TEXT NOT NULL,
       isOpen INTEGER NOT NULL DEFAULT 0 CHECK (isOpen IN (0, 1))
+    );
+
+    CREATE TABLE IF NOT EXISTS registrationSlots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      student INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      rollNumber TEXT NOT NULL,
+      semester INTEGER NOT NULL,
+      slotStart TEXT NOT NULL,
+      slotEnd TEXT NOT NULL,
+      UNIQUE (student)
     );
 
     CREATE TABLE IF NOT EXISTS registrations (
@@ -61,6 +111,7 @@ export function initSchema(database = db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       challanNumber TEXT NOT NULL UNIQUE,
       student INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      term TEXT,
       amount REAL NOT NULL CHECK (amount >= 0),
       dueDate TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'generated' CHECK (status IN ('generated', 'paid', 'rejected')),
@@ -72,7 +123,7 @@ export function initSchema(database = db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       course INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
       title TEXT NOT NULL,
-      type TEXT NOT NULL CHECK (type IN ('midterm', 'final')),
+      type TEXT NOT NULL CHECK (type IN ('midterm', 'final', 'quiz')),
       date TEXT NOT NULL,
       startTime TEXT NOT NULL,
       durationMinutes INTEGER NOT NULL CHECK (durationMinutes > 0),
@@ -93,6 +144,20 @@ export function initSchema(database = db) {
       grade TEXT NOT NULL,
       semester INTEGER NOT NULL,
       publishedAt TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS resultsHistory (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      student INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      rollNumber TEXT NOT NULL,
+      semester INTEGER NOT NULL,
+      courseCode TEXT NOT NULL,
+      creditHours INTEGER NOT NULL CHECK (creditHours > 0),
+      marks REAL NOT NULL CHECK (marks >= 0),
+      totalMarks REAL NOT NULL CHECK (totalMarks > 0),
+      grade TEXT NOT NULL,
+      gradePoints REAL NOT NULL,
+      isPublished INTEGER NOT NULL DEFAULT 1 CHECK (isPublished IN (0, 1))
     );
 
     CREATE TABLE IF NOT EXISTS examQuestions (
@@ -127,11 +192,17 @@ export function initSchema(database = db) {
     CREATE INDEX IF NOT EXISTS idx_users_rollNumber ON users(rollNumber);
     CREATE INDEX IF NOT EXISTS idx_challans_challanNumber ON challans(challanNumber);
     CREATE INDEX IF NOT EXISTS idx_courses_code ON courses(code);
+    CREATE INDEX IF NOT EXISTS idx_courseCatalog_courseCode ON courseCatalog(courseCode);
 
+    CREATE INDEX IF NOT EXISTS idx_registrationSlots_student ON registrationSlots(student);
+    CREATE INDEX IF NOT EXISTS idx_registrationSlots_rollNumber ON registrationSlots(rollNumber);
     CREATE INDEX IF NOT EXISTS idx_registrations_student ON registrations(student);
     CREATE INDEX IF NOT EXISTS idx_registrations_course ON registrations(course);
     CREATE INDEX IF NOT EXISTS idx_challans_student ON challans(student);
     CREATE INDEX IF NOT EXISTS idx_results_exam_student ON results(exam, student);
+    CREATE INDEX IF NOT EXISTS idx_resultsHistory_student ON resultsHistory(student);
+    CREATE INDEX IF NOT EXISTS idx_resultsHistory_rollNumber ON resultsHistory(rollNumber);
+    CREATE INDEX IF NOT EXISTS idx_resultsHistory_courseCode ON resultsHistory(courseCode);
     CREATE INDEX IF NOT EXISTS idx_exams_course ON exams(course);
     CREATE INDEX IF NOT EXISTS idx_examQuestions_exam ON examQuestions(exam);
     CREATE INDEX IF NOT EXISTS idx_examAttempts_exam_student ON examAttempts(exam, student);

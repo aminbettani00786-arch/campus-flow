@@ -74,6 +74,23 @@ router.get('/', (_req, res) => {
   res.json(exams);
 });
 
+// List online MCQ exams (opensAt/closesAt windows, never returns correctIndex)
+router.get('/online', authenticate, (req, res) => {
+  const exams = db
+    .prepare(
+      `SELECT e.id, e.course, c.code AS courseCode, c.title AS courseTitle, c.semester,
+              e.title, e.type, e.durationMinutes, e.totalMarks, e.opensAt, e.closesAt,
+              (SELECT COUNT(*) FROM examQuestions q WHERE q.exam = e.id) AS questionCount
+       FROM exams e
+       JOIN courses c ON c.id = e.course
+       WHERE e.opensAt IS NOT NULL AND e.closesAt IS NOT NULL
+       ORDER BY e.opensAt ASC`
+    )
+    .all();
+
+  return res.json({ exams });
+});
+
 // Student personalized date sheet (registered courses only, sorted by date, hidden until published)
 router.get('/datesheet/my', authenticate, requireRole('student'), (req, res) => {
   const student = db
@@ -136,8 +153,8 @@ function createOnlineExamHandler(req, res) {
   if (!title) {
     return res.status(400).json({ error: 'Exam title is required.' });
   }
-  if (!['midterm', 'final'].includes(type)) {
-    return res.status(400).json({ error: "Exam type must be 'midterm' or 'final'." });
+  if (!['midterm', 'final', 'quiz'].includes(type)) {
+    return res.status(400).json({ error: "Exam type must be 'midterm', 'final', or 'quiz'." });
   }
   if (!Number.isInteger(durationMinutes) || durationMinutes <= 0) {
     return res.status(400).json({ error: 'durationMinutes must be a positive integer.' });
